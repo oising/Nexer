@@ -191,17 +191,7 @@ public class XamlLoaderTests
         Assert.Equal(["BeginInit", "EndInit"], button.InitLog);
     }
 
-    [Fact]
-    public void CachesCompiledDocuments()
-    {
-        var xaml = $"<Label {Ns}>Cached {Guid.NewGuid()}</Label>";
-        XamlLoader.Load(xaml);
-        var count = XamlLoader.CacheCount;
-        var second = XamlLoader.Load<Label>(xaml);
 
-        Assert.Equal(count, XamlLoader.CacheCount);
-        Assert.StartsWith("Cached", second.Text);
-    }
 
     [Fact]
     public void ReportsDiagnosticsInMsBuildFormat()
@@ -267,5 +257,27 @@ public class XamlLoaderTests
     private sealed class Services(IResourceProvider resources) : IServiceProvider
     {
         public object? GetService(Type serviceType) => serviceType == typeof(IResourceProvider) ? resources : null;
+    }
+}
+
+[CollectionDefinition(DisableParallelization = true)]
+public sealed class XamlLoaderCacheCollection;
+
+[Collection(typeof(XamlLoaderCacheCollection))]
+public class XamlLoaderCacheTests
+{
+    private const string Ns = "xmlns='https://nexer.dev/ui/test-fixtures' xmlns:n='https://nexer.dev/ui' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'";
+
+    [Fact]
+    public void CachesCompiledDocuments()
+    {
+        // CacheCount is global, so this runs in a non-parallel collection (other tests compile XAML concurrently).
+        var xaml = $"<Label {Ns}>Cached {Guid.NewGuid()}</Label>";
+        XamlLoader.Load(xaml);
+        var count = XamlLoader.CacheCount;
+        var second = XamlLoader.Load<Label>(xaml);
+
+        Assert.Equal(count, XamlLoader.CacheCount);
+        Assert.StartsWith("Cached", second.Text);
     }
 }
