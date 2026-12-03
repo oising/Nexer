@@ -77,7 +77,8 @@ internal sealed partial class NexerHostedService(
         List<Exception>? errors = null;
         try
         {
-            await app.RunAsync(terminal, stopping.Token).ConfigureAwait(false);
+            using var registration = stopping.Token.Register(() => app.Post(app.Exit));
+            await app.RunAsync(terminal).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
