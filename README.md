@@ -103,8 +103,10 @@ See [docs/xaml.md](docs/xaml.md) and [docs/binding.md](docs/binding.md).
 ## Generic host and dependency injection
 
 `Nexer.Extensions.Hosting` runs a Nexer application on the .NET generic host. The application and startup windows
-are built by dependency injection, the host stops when the application exits, and Ctrl+C/SIGTERM or
-`IHost.StopAsync` exits the application:
+are built by dependency injection, the host stops when the application exits, and stopping the host (`IHost.StopAsync`,
+or SIGTERM, for example from `docker stop` or systemd) exits the application. The terminal runs in raw mode, so Ctrl+C
+arrives as a key press, not a signal: it reaches your key bindings and embedded terminals, and doesn't stop the host.
+Bind it yourself if you want it to quit, for example `<MenuItem Text="E&amp;xit" Shortcut="Ctrl+C" Command="Exit" />`:
 
 ```csharp
 var builder = Host.CreateApplicationBuilder(args);

@@ -13,10 +13,15 @@ internal sealed partial class NexerHostedService(
     IServiceProvider services,
     IOptions<NexerHostOptions> options,
     IHostApplicationLifetime lifetime,
-    ILogger<NexerHostedService> logger) : IHostedService, IDisposable
+    ILogger<NexerHostedService> logger) : IHostedService, IAsyncDisposable, IDisposable
 {
+    // Bounds how long disposal waits for a UI thread that ignores the exit request; the console host still restores the
+    // terminal on process exit.
+    private static readonly TimeSpan DisposeTimeout = TimeSpan.FromSeconds(5);
+
     private readonly CancellationTokenSource stopping = new();
     private Task run = Task.CompletedTask;
+    private int disposed;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -45,22 +50,56 @@ internal sealed partial class NexerHostedService(
         await run.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public void Dispose() => stopping.Dispose();
+    /// <summary>
+    /// Exits the application and restores the terminal even when <see cref="StopAsync"/> was never called, e.g. when
+    /// another hosted service fails to start and the host is disposed without being stopped.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        await stopping.CancelAsync().ConfigureAwait(false);
+        try
+        {
+            await run.WaitAsync(DisposeTimeout).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Failures were logged by RunAsync (or surfaced by StopAsync); a timeout leaves cleanup to process exit.
+        }
+
+        stopping.Dispose();
+    }
+
+    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
 
     private async Task RunAsync(Application app, ITerminalHost terminal, bool stopHostOnExit)
     {
-        Exception? error = null;
+        List<Exception>? errors = null;
         try
         {
             await app.RunAsync(terminal, stopping.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            error = ex;
+            (errors ??= []).Add(ex);
         }
 
         // Restore the terminal before anything is logged or the host shuts down.
-        await terminal.DisposeAsync().ConfigureAwait(false);
+        try
+        {
+            await terminal.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            (errors ??= []).Add(ex);
+        }
+
+        var error = errors switch
+        {
+            null => null,
+            [var single] => single,
+            _ => new AggregateException(errors),
+        };
         if (error != null) LogFaulted(error);
         if (error != null || stopHostOnExit) lifetime.StopApplication();
         if (error != null) ExceptionDispatchInfo.Throw(error);

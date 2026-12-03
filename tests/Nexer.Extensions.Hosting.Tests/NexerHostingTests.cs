@@ -1,6 +1,10 @@
+using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Nexer.Core;
+using Nexer.Hosting;
+using Nexer.Input;
 using Nexer.Ui;
 using Nexer.Ui.Controls;
 using Nexer.Ui.Testing;
@@ -89,6 +93,47 @@ public sealed class NexerHostingTests
     }
 
     [Fact]
+    public async Task Stopping_immediately_after_start_exits_the_application()
+    {
+        var (host, terminal) = Build();
+
+        await host.StartAsync(TestContext.Current.CancellationToken);
+        await host.StopAsync(TestContext.Current.CancellationToken).WaitAsync(Timeout, TestContext.Current.CancellationToken);
+
+        Assert.False(host.Services.GetRequiredService<Application>().IsRunning);
+        Assert.True(terminal.Input.Completion.IsCompleted);
+    }
+
+    [Fact]
+    public async Task Disposing_the_host_after_a_later_service_fails_to_start_exits_the_application()
+    {
+        var (host, terminal) = Build(b => b.Services.AddHostedService<FailingService>());
+        var app = host.Services.GetRequiredService<Application>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.RunAsync(TestContext.Current.CancellationToken));
+
+        Assert.False(app.IsRunning);
+        Assert.True(terminal.Input.Completion.IsCompleted);
+    }
+
+    [Fact]
+    public async Task A_terminal_that_fails_to_dispose_still_stops_the_host_and_surfaces_the_error()
+    {
+        var terminal = new HeadlessHost(60, 20);
+        var (host, _) = Build(terminal: new FailingDisposeTerminal(terminal));
+        var drawn = FirstFrame(terminal);
+        await host.StartAsync(TestContext.Current.CancellationToken);
+        await drawn.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        var lifetime = host.Services.GetRequiredService<IHostApplicationLifetime>();
+
+        host.Services.GetRequiredService<Application>().Exit();
+
+        await WaitUntil(() => lifetime.ApplicationStopping.IsCancellationRequested);
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => host.StopAsync(TestContext.Current.CancellationToken));
+        Assert.Contains("dispose failed", ex.ToString());
+    }
+
+    [Fact]
     public void Builder_overload_removes_the_console_logger_only()
     {
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
@@ -110,14 +155,15 @@ public sealed class NexerHostingTests
         Assert.Throws<InvalidOperationException>(() => services.AddNexer<Application>());
     }
 
-    private static (IHost Host, HeadlessHost Terminal) Build(Action<NexerBuilder>? configure = null)
+    private static (IHost Host, HeadlessHost Terminal) Build(Action<NexerBuilder>? configure = null, ITerminalHost? terminal = null)
     {
-        var terminal = new HeadlessHost(60, 20);
+        var headless = new HeadlessHost(60, 20);
+        terminal ??= headless;
         var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true });
         builder.Services.AddSingleton(new Greeter("Hello from DI"));
-        var nexer = builder.AddNexer<TestApplication>(o => o.TerminalHostFactory = (_, _) => Task.FromResult<Nexer.Hosting.ITerminalHost>(terminal));
+        var nexer = builder.AddNexer<TestApplication>(o => o.TerminalHostFactory = (_, _) => Task.FromResult(terminal));
         configure?.Invoke(nexer);
-        return (builder.Build(), terminal);
+        return (builder.Build(), headless);
     }
 
     private static Task FirstFrame(HeadlessHost terminal)
@@ -137,6 +183,30 @@ public sealed class NexerHostingTests
     }
 
     public sealed record Greeter(string Message);
+
+    private sealed class FailingService : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("startup failed");
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private sealed class FailingDisposeTerminal(HeadlessHost inner) : ITerminalHost
+    {
+        public TerminalSize Size => inner.Size;
+
+        public ChannelReader<InputEvent> Input => inner.Input;
+
+        public TimeProvider Time => inner.Time;
+
+        public void Present(IReadOnlyCellSurface surface, CursorState cursor) => inner.Present(surface, cursor);
+
+        public async ValueTask DisposeAsync()
+        {
+            await inner.DisposeAsync();
+            throw new InvalidOperationException("dispose failed");
+        }
+    }
 
     public sealed class TestApplication : Application
     {

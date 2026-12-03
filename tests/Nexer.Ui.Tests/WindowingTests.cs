@@ -317,6 +317,20 @@ public class WindowingTests
     }
 
     [Fact]
+    public async Task RunAsyncExitsWhenCancelledBeforeTheLoopAttaches()
+    {
+        var app = new Application();
+        await using var host = new HeadlessHost(20, 5, TimeProvider.System);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var run = app.RunAsync(host, cts.Token);
+
+        await run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.False(app.IsRunning);
+    }
+
+    [Fact]
     public void StatusBarShowsKeysAndRunsCommands()
     {
         var w = new Window { Title = "S", Width = 20, Height = 5 };
