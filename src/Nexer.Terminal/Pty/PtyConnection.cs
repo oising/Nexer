@@ -30,6 +30,8 @@ public sealed class PtyConnection : ITerminalConnection
     {
         this.pty = pty;
         pty.ProcessExited += (_, e) => exited.TrySetResult(e.ExitCode);
+        // A short-lived child can exit (and raise ProcessExited) before the handler above is attached.
+        if (pty.HasExited) exited.TrySetResult(pty.ExitCode);
     }
 
     public Stream Output => pty.ReaderStream;
