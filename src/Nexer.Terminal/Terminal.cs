@@ -296,7 +296,7 @@ public class Terminal : Widget
         key.Key == EscapeKey.Key && key.Modifiers == EscapeKey.Modifiers &&
         (key.Key != Key.Character || key.Char == EscapeKey.Char);
 
-    protected override bool CapturesKey(KeyEvent key) => IsRunning && !IsEscapeKey(key);
+    protected override bool CapturesKey(KeyEvent key) => IsRunning;
 
     protected override void OnKeypress(KeyEvent key)
     {
