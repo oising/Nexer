@@ -101,7 +101,17 @@ internal sealed partial class NexerHostedService(
             [var single] => single,
             _ => new AggregateException(errors),
         };
-        if (error != null) LogFaulted(error);
+        if (error != null)
+        {
+            try
+            {
+                LogFaulted(error);
+            }
+            catch (Exception loggingError)
+            {
+                error = new AggregateException(error, loggingError);
+            }
+        }
         if (error != null || stopHostOnExit) lifetime.StopApplication();
         if (error != null) ExceptionDispatchInfo.Throw(error);
     }
