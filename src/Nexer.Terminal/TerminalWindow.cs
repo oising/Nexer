@@ -12,9 +12,9 @@ public class TerminalWindow : Window
 {
     private string baseTitle;
     private bool ownsSession;
-    // The session last shown, kept so an owned one can be disposed on close: closing detaches the terminal (which
-    // clears its Session) before OnClosed runs.
-    private TerminalSession? shownSession;
+    // Every session shown while the window owned its sessions, including ones since replaced or cleared, so none is
+    // left running when the window closes. (Closing also detaches the terminal, clearing Session, before OnClosed.)
+    private readonly List<TerminalSession> ownedSessions = [];
     private Application? exitingApplication;
 
     public TerminalWindow() : this(null, "Terminal")
@@ -37,12 +37,13 @@ public class TerminalWindow : Window
         {
             if (e.PropertyName is nameof(Terminal.Title) or nameof(Terminal.IsRunning) or nameof(Terminal.ExitCode)) UpdateTitle();
             // Explicit assignments only: detaching from the tree clears the session without raising this.
-            if (e.PropertyName == nameof(Terminal.Session)) shownSession = Terminal.Session;
+            if (e.PropertyName == nameof(Terminal.Session) && ownsSession) TrackOwned(Terminal.Session);
         };
         if (session is not null)
         {
             Terminal.Session = session;
             ownsSession = true;
+            TrackOwned(session);
         }
     }
 
@@ -55,11 +56,19 @@ public class TerminalWindow : Window
         set => Terminal.EscapeKey = value;
     }
 
-    /// <summary>Dispose the session when the window closes (true for sessions passed to the constructor).</summary>
+    /// <summary>
+    /// Dispose sessions when the window closes (true for sessions passed to the constructor). While set, every session
+    /// shown is owned, including ones later replaced or cleared; clearing it releases ownership without disposing.
+    /// </summary>
     public bool OwnsSession
     {
         get => ownsSession;
-        set => ownsSession = value;
+        set
+        {
+            ownsSession = value;
+            if (value) TrackOwned(Terminal.Session);
+            else ownedSessions.Clear();
+        }
     }
 
     public bool CloseOnExit
@@ -133,12 +142,17 @@ public class TerminalWindow : Window
     // Shutdown does not close windows, so an owned session would otherwise keep its child running.
     private void OnApplicationExiting(object? sender, EventArgs e) => ReleaseSession();
 
+    private void TrackOwned(TerminalSession? session)
+    {
+        if (session is not null && !ownedSessions.Contains(session)) ownedSessions.Add(session);
+    }
+
     private void ReleaseSession()
     {
-        var session = shownSession;
-        shownSession = null;
         Terminal.Session = null;
-        if (ownsSession) session?.Dispose();
+        var owned = ownedSessions.ToArray();
+        ownedSessions.Clear();
+        foreach (var session in owned) session.Dispose();
     }
 
     private void UpdateTitle()

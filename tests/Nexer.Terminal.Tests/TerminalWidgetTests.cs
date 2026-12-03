@@ -352,6 +352,23 @@ public class TerminalWidgetTests
     });
 
     [Fact]
+    public void ClosingTheWindowDisposesOwnedSessionsThatWereReplacedOrCleared() => UiThread.Run(async () =>
+    {
+        var (driver, window, original, child) = Create();
+        using var _ = child;
+        using var otherChild = new FakeChild();
+        var replacement = new TerminalSession(otherChild.Connection, 38, 8);
+        replacement.Start();
+        window.Terminal.Session = replacement;
+        window.Terminal.Session = null;
+        driver.Pump();
+        window.Close();
+        driver.Pump();
+        await original.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        await replacement.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+    });
+
+    [Fact]
     public void SessionThatExitedBeforeTheWindowWasShownStillReportsExit() => UiThread.Run(async () =>
     {
         using var child = new FakeChild();
