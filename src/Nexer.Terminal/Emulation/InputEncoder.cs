@@ -168,14 +168,13 @@ public static class InputEncoder
 
     /// <summary>
     /// Encodes pasted text: newlines become CR (as typed), and the text is wrapped in bracketed-paste markers when
-    /// the application enabled mode 2004 (any embedded end marker is removed so the paste cannot escape).
+    /// the application enabled mode 2004. ESC is always removed, so the paste cannot contain (or assemble) an end
+    /// marker or any other control sequence.
     /// </summary>
     public static byte[] EncodePaste(string text, TerminalInputModes modes)
     {
-        text = text.Replace("\r\n", "\r", StringComparison.Ordinal).Replace('\n', '\r');
-        if (!modes.BracketedPaste) return Encoding.UTF8.GetBytes(text.Replace("\e", string.Empty, StringComparison.Ordinal));
-        text = text.Replace("\e[201~", string.Empty, StringComparison.Ordinal);
-        return Encoding.UTF8.GetBytes("\e[200~" + text + "\e[201~");
+        text = text.Replace("\r\n", "\r", StringComparison.Ordinal).Replace('\n', '\r').Replace("\e", string.Empty, StringComparison.Ordinal);
+        return Encoding.UTF8.GetBytes(modes.BracketedPaste ? "\e[200~" + text + "\e[201~" : text);
     }
 
     public static byte[] EncodeFocus(bool focused, TerminalInputModes modes) =>

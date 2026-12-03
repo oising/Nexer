@@ -230,5 +230,124 @@ public class TerminalWidgetTests
         Assert.Equal("world", selected);
         Assert.True(driver.Style(9, 2).Flags.HasFlag(CellStyleFlags.Inverse));
     });
+
+    /// <summary>A process connection whose output ends independently of its exit.</summary>
+    private sealed class DetachedOutputConnection(string output) : ITerminalConnection
+    {
+        public TaskCompletionSource<int> Exit { get; } = new();
+        public Stream Output { get; } = new MemoryStream(Encoding.UTF8.GetBytes(output));
+        public Stream Input { get; } = Stream.Null;
+        public Task<int> Exited => Exit.Task;
+        public void Resize(int columns, int rows) { }
+        public void Kill() => Exit.TrySetResult(-1);
+        public void Dispose() => Exit.TrySetResult(-1);
+    }
+
+    [Fact]
+    public async Task OutputEofDoesNotReportExitBeforeTheProcessExits()
+    {
+        var connection = new DetachedOutputConnection("hi");
+        using var session = new TerminalSession(connection, 10, 2);
+        session.Start();
+        await session.WaitForTextAsync("hi", Timeout, TestContext.Current.CancellationToken);
+        // Longer than the old 2 s fallback that reported a successful exit on output EOF.
+        await Task.Delay(2200, TestContext.Current.CancellationToken);
+        Assert.False(session.HasExited);
+        connection.Exit.SetResult(7);
+        Assert.Equal(7, await session.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SynchronizedOutputTimesOutWithoutFurtherOutput()
+    {
+        using var child = new FakeChild();
+        using var session = new TerminalSession(child.Connection, 10, 2);
+        var updated = new TaskCompletionSource();
+        session.Updated += (_, _) => updated.TrySetResult();
+        session.Start();
+        child.Write("\e[?2026hX");
+        await updated.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        Assert.Equal("X", session.GetText().Trim());
+    }
+
+    [Fact]
+    public void ClosingTheWindowDisposesItsOwnedSession() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = Create();
+        using var _ = child;
+        window.Close();
+        driver.Pump();
+        Assert.True(session.HasExited);
+        await session.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+    });
+
+    [Fact]
+    public void SessionThatExitedBeforeTheWindowWasShownStillReportsExit() => UiThread.Run(async () =>
+    {
+        using var child = new FakeChild();
+        var session = new TerminalSession(child.Connection, 38, 8);
+        session.Start();
+        child.Exit(5);
+        await session.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        var window = new TerminalWindow(session, "Shell") { Centered = false, Width = 40, Height = 10, CloseOnExit = true };
+        int? code = null;
+        window.Terminal.Exited += (_, c) => code = c;
+        var app = new Application();
+        app.Windows.Add(window);
+        var driver = new UiDriver(app, 60, 20);
+        await RenderedAsync(driver, _ => code is not null);
+        Assert.Equal(5, code);
+        Assert.Empty(app.Windows);
+    });
+
+    [Fact]
+    public void ExitOfAReplacedSessionIsIgnored() => UiThread.Run(async () =>
+    {
+        var (driver, window, running, child) = Create();
+        using var _ = child;
+        using var other = new FakeChild();
+        using var exited = new TerminalSession(other.Connection, 38, 8);
+        exited.Start();
+        other.Exit(9);
+        await exited.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        bool raised = false;
+        window.Terminal.Exited += (_, _) => raised = true;
+        window.Terminal.Session = exited;
+        window.Terminal.Session = running;
+        driver.Pump();
+        driver.Pump();
+        Assert.False(raised);
+        Assert.True(window.Terminal.IsRunning);
+        Assert.Null(window.Terminal.ExitCode);
+    });
+
+    [Fact]
+    public void ClearingTheSessionResetsStateAndStopsCapturingKeys() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = Create();
+        using var _ = child;
+        using var __ = session;
+        await ShowAsync(driver, session, child, "\e]0;vim\aok", "ok");
+        window.Terminal.Session = null;
+        driver.Pump();
+        Assert.False(window.Terminal.IsRunning);
+        Assert.Equal(string.Empty, window.Terminal.Title);
+        Assert.Equal("Shell", window.Title);
+    });
+
+    [Fact]
+    public void KeyboardWindowMoveIsNotCapturedByTheChild()
+    {
+        var (driver, window, _, child) = Create();
+        using var _ = child;
+        int x = window.X;
+        window.Application!.ExecuteCommand(Command.WindowMove);
+        driver.Key(Key.Right);
+        driver.Key(Key.Enter);
+        Thread.Sleep(100);
+        Assert.Equal(x + 1, window.X);
+        Assert.False(window.IsInMovement);
+        Assert.Equal(string.Empty, child.Received);
+    }
 }
 

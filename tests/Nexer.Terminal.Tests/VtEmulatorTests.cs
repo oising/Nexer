@@ -78,6 +78,18 @@ public class VtEmulatorTests
     }
 
     [Fact]
+    public void LoneCombiningMarksCountTheDottedCircleTowardTheClusterLimit()
+    {
+        var (vt, _) = Create();
+        vt.Feed(new string('\u0301', CellSurface.MaxClusterScalars - 1) + "x");
+        Assert.Equal("\u25cc" + new string('\u0301', CellSurface.MaxClusterScalars - 1), vt.Buffer[0][0].Text);
+
+        vt.Feed("\r\n" + new string('\u0301', CellSurface.MaxClusterScalars) + "x");
+        Assert.Equal("\uFFFD", vt.Buffer[1][0].Text);
+        Assert.Equal("x", vt.Buffer[1][1].Text);
+    }
+
+    [Fact]
     public void OverwritingHalfOfWideCharacterBlanksTheOtherHalf()
     {
         var (vt, _) = Create();
@@ -118,6 +130,15 @@ public class VtEmulatorTests
         var (vt, _) = Create();
         vt.Feed("abc\r\e[4hX\e[4lY");
         Assert.Equal("XYbc", vt.GetRowText(0));
+    }
+
+    [Fact]
+    public void InsertModeMakesRoomWhenAClusterWidens()
+    {
+        var (vt, _) = Create();
+        vt.Feed("abcd\r\e[4h\u2665\uFE0F");
+        Assert.True(vt.Buffer[0][0].IsWide);
+        Assert.Equal("\u2665\uFE0Fabcd", vt.GetRowText(0));
     }
 
     [Fact]
@@ -270,6 +291,15 @@ public class VtEmulatorTests
         vt.Feed("\e[2;5r\e[?6h\e[1;1Hx\e[6n");
         Assert.Equal("x", vt.GetRowText(1));
         Assert.Equal("\e[1;2R", replies[^1]);
+    }
+
+    [Fact]
+    public void RestoredOriginModeCursorIsClampedToNewMargins()
+    {
+        var (vt, _) = Create(rows: 6);
+        vt.Feed("\e[2;4r\e[?6h\e[3;1H\e7\e[2;3r\e8");
+        Assert.True(vt.OriginMode);
+        Assert.Equal(2, vt.CursorRow);
     }
 
     [Fact]

@@ -20,8 +20,8 @@ namespace Nexer.Terminal;
 public class Terminal : Widget
 {
     private TerminalSession? session;
-    private bool ownsSession, startRequested;
-    private int updatePending;
+    private bool ownsSession, startRequested, exitDelivered;
+    private int updatePending, startGeneration;
     private Application? uiApplication;
     private string command = string.Empty, arguments = string.Empty, title = string.Empty;
     private string? workingDirectory;
@@ -44,6 +44,8 @@ public class Terminal : Widget
         set
         {
             if (ReferenceEquals(session, value)) return;
+            // An explicit session supersedes any PTY startup still in flight.
+            startGeneration++;
             Detach(disposeOwned: true);
             session = value;
             ownsSession = false;
@@ -147,6 +149,9 @@ public class Terminal : Widget
 
     protected override void OnDetachedFromTree()
     {
+        // Any owned process is disposed below; a later re-attach starts Command afresh.
+        startGeneration++;
+        startRequested = false;
         Detach(disposeOwned: true);
         base.OnDetachedFromTree();
     }
@@ -173,10 +178,10 @@ public class Terminal : Widget
             session.Resize(Width, Height);
         }
 
-        if (IsRunning && session.HasExited)
+        if (!exitDelivered && session.HasExited)
         {
             var exited = session;
-            Post(() => { if (ReferenceEquals(exited, session) && IsRunning) HandleExit(exited.ExitCode ?? 0); });
+            Post(() => HandleExit(exited, exited.ExitCode ?? 0));
         }
         else if (session.Title != Title)
         {
@@ -433,7 +438,9 @@ public class Terminal : Widget
     private async Task StartOwnedSessionAsync()
     {
         startRequested = true;
+        int generation = startGeneration;
         var app = uiApplication;
+        TerminalSession? started = null;
         try
         {
             var info = new PtyStartInfo
@@ -445,17 +452,23 @@ public class Terminal : Widget
                 Rows = Math.Max(1, Height),
             };
             var options = new VtEmulatorOptions { ScrollbackLines = ScrollbackLines, AllowClipboardWrite = AllowClipboardWrite };
-            var started = await TerminalSession.StartAsync(info, options);
+            started = await TerminalSession.StartAsync(info, options);
             if (app is null) { started.Dispose(); return; }
+            bool adopted = false;
             await app.InvokeAsync(() =>
             {
+                // Discard the process if the control was detached, moved or given another session meanwhile.
+                if (generation != startGeneration || session is not null || !IsAttachedToTree || !ReferenceEquals(Application, app)) return;
                 Session = started;
                 ownsSession = true;
+                adopted = true;
             });
+            if (!adopted) started.Dispose();
         }
         catch (Exception e)
         {
-            if (app is not null) app.Post(() => StartFailed?.Invoke(this, e));
+            started?.Dispose();
+            if (app is not null && generation == startGeneration) app.Post(() => StartFailed?.Invoke(this, e));
         }
     }
 
@@ -465,12 +478,14 @@ public class Terminal : Widget
         value.TitleChanged += OnSessionUpdated;
         value.Exited += OnSessionExited;
         value.ClipboardWrite += OnSessionClipboard;
+        exitDelivered = false;
         Title = value.Title;
         IsRunning = !value.HasExited;
         ExitCode = value.ExitCode;
         scrollOffset = 0;
         if (Width > 0 && Height > 0) value.Resize(Width, Height);
-        if (value.HasExited) Post(() => HandleExit(value.ExitCode ?? 0));
+        // Delivered here if there is an application, otherwise by the first Draw.
+        if (value.HasExited) Post(() => HandleExit(value, value.ExitCode ?? 0));
         Invalidate();
     }
 
@@ -484,7 +499,12 @@ public class Terminal : Widget
         if (disposeOwned && ownsSession) session.Dispose();
         session = null;
         ownsSession = false;
+        exitDelivered = false;
         ClearSelection();
+        Title = string.Empty;
+        IsRunning = false;
+        ExitCode = null;
+        scrollOffset = 0;
     }
 
     private void OnSessionUpdated(object? sender, EventArgs e)
@@ -502,13 +522,16 @@ public class Terminal : Widget
 
     private void OnSessionExited(object? sender, int code) => Post(() =>
     {
-        if (ReferenceEquals(sender, session) && IsRunning) HandleExit(code);
+        if (sender is TerminalSession exited) HandleExit(exited, code);
     });
 
     private void OnSessionClipboard(object? sender, string text) => Post(() => ClipboardWrite?.Invoke(this, text));
 
-    private void HandleExit(int code)
+    // Delivers a session's exit once, and only while it is still the displayed session.
+    private void HandleExit(TerminalSession exited, int code)
     {
+        if (!ReferenceEquals(exited, session) || exitDelivered) return;
+        exitDelivered = true;
         IsRunning = false;
         ExitCode = code;
         Invalidate();

@@ -17,18 +17,23 @@ namespace Nexer.Terminal;
 public sealed class TerminalSession : IDisposable
 {
     private static readonly TimeSpan SynchronizedOutputTimeout = TimeSpan.FromMilliseconds(150);
+    private static readonly TimeSpan DrainIdleTimeout = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan DrainMaxTime = TimeSpan.FromSeconds(5);
 
     private readonly ITerminalConnection connection;
     private readonly Channel<byte[]> writes = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
     private readonly CancellationTokenSource stopping = new();
     private readonly TaskCompletionSource<int> exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private long syncStarted;
+    private readonly Timer syncTimer;
+    private long syncStarted, lastRead;
+    private bool feedClosed;
     private int started, disposed;
 
     public TerminalSession(ITerminalConnection connection, int columns = 80, int rows = 24, VtEmulatorOptions? options = null)
     {
         this.connection = connection ?? throw new ArgumentNullException(nameof(connection));
         Emulator = new VtEmulator(columns, rows, options) { Respond = Send };
+        syncTimer = new Timer(OnSyncTimeout);
         Emulator.TitleChanged += (_, _) => TitleChanged?.Invoke(this, EventArgs.Empty);
         Emulator.Bell += (_, _) => Bell?.Invoke(this, EventArgs.Empty);
         Emulator.ClipboardWrite += (_, text) => ClipboardWrite?.Invoke(this, text);
@@ -39,7 +44,17 @@ public sealed class TerminalSession : IDisposable
         CancellationToken cancellationToken = default)
     {
         var connection = await PtyConnection.StartAsync(info, cancellationToken).ConfigureAwait(false);
-        var session = new TerminalSession(connection, info.Columns, info.Rows, options);
+        TerminalSession session;
+        try
+        {
+            session = new TerminalSession(connection, info.Columns, info.Rows, options);
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+
         session.Start();
         return session;
     }
@@ -155,22 +170,34 @@ public sealed class TerminalSession : IDisposable
     {
         var reader = ReadLoopAsync();
         var finished = await Task.WhenAny(reader, connection.Exited).ConfigureAwait(false);
-        int code;
         if (finished == reader)
         {
+            // Output closed first. EOF does not mean the child exited (it may have redirected its descriptors), so
+            // wait for the real exit; a stream connection has no process and completes when its output ends.
             if (connection is StreamConnection stream) stream.Complete();
-            // Output closed first: give the process a moment to report its exit code.
-            await Task.WhenAny(connection.Exited, Task.Delay(2000)).ConfigureAwait(false);
-            code = connection.Exited.IsCompletedSuccessfully ? connection.Exited.Result : 0;
         }
         else
         {
-            // Process exited first: drain remaining output briefly (ConPTY may keep the pipe open).
-            await Task.WhenAny(reader, Task.Delay(500)).ConfigureAwait(false);
-            code = connection.Exited.Result;
+            // Process exited first: drain output until it ends or goes quiet (ConPTY may keep the pipe open).
+            long exitObserved = Stopwatch.GetTimestamp();
+            while (!reader.IsCompleted)
+            {
+                long idleSince = Math.Max(Interlocked.Read(ref lastRead), exitObserved);
+                if (Stopwatch.GetElapsedTime(idleSince) >= DrainIdleTimeout || Stopwatch.GetElapsedTime(exitObserved) >= DrainMaxTime) break;
+                await Task.WhenAny(reader, Task.Delay(50)).ConfigureAwait(false);
+            }
         }
 
-        lock (SyncRoot) Emulator.Complete();
+        int code = await connection.Exited.ConfigureAwait(false);
+        lock (SyncRoot)
+        {
+            // Stop a reader still blocked in a read from feeding the emulator after completion.
+            feedClosed = true;
+            Emulator.Complete();
+        }
+
+        stopping.Cancel();
+        syncTimer.Dispose();
         writes.Writer.TryComplete();
         exited.TrySetResult(code);
         Updated?.Invoke(this, EventArgs.Empty);
@@ -194,9 +221,11 @@ public sealed class TerminalSession : IDisposable
             }
 
             if (read <= 0) break;
+            Interlocked.Exchange(ref lastRead, Stopwatch.GetTimestamp());
             bool notify;
             lock (SyncRoot)
             {
+                if (feedClosed) break;
                 Emulator.Feed(buffer.AsSpan(0, read));
                 notify = ShouldNotify();
             }
@@ -205,18 +234,35 @@ public sealed class TerminalSession : IDisposable
         }
     }
 
-    // Holds back repaints while the application is inside a synchronized update (mode 2026), with a timeout.
+    // Holds back repaints while the application is inside a synchronized update (mode 2026), with a timeout that
+    // fires even if no further output arrives. Called under SyncRoot.
     private bool ShouldNotify()
     {
         if (!Emulator.SynchronizedOutput)
         {
+            if (syncStarted != 0) syncTimer.Change(Timeout.Infinite, Timeout.Infinite);
             syncStarted = 0;
             return true;
         }
 
         long now = Stopwatch.GetTimestamp();
-        if (syncStarted == 0) syncStarted = now;
+        if (syncStarted == 0)
+        {
+            syncStarted = now;
+            syncTimer.Change(SynchronizedOutputTimeout, Timeout.InfiniteTimeSpan);
+        }
+
         return Stopwatch.GetElapsedTime(syncStarted, now) > SynchronizedOutputTimeout;
+    }
+
+    private void OnSyncTimeout(object? state)
+    {
+        lock (SyncRoot)
+        {
+            if (feedClosed || syncStarted == 0 || !Emulator.SynchronizedOutput) return;
+        }
+
+        Updated?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task WriteLoopAsync()
@@ -240,6 +286,8 @@ public sealed class TerminalSession : IDisposable
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         stopping.Cancel();
+        lock (SyncRoot) feedClosed = true;
+        syncTimer.Dispose();
         writes.Writer.TryComplete();
         connection.Dispose();
         exited.TrySetResult(connection.Exited.IsCompletedSuccessfully ? connection.Exited.Result : -1);

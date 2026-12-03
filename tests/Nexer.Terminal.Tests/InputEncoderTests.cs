@@ -84,7 +84,10 @@ public class InputEncoderTests
     public void PasteIsBracketedAndSanitised()
     {
         var bracketed = new TerminalInputModes(BracketedPaste: true);
-        Assert.Equal("\e[200~a\rb\r\e[201~", Encoding.UTF8.GetString(InputEncoder.EncodePaste("a\r\nb\n\e[201~", bracketed)));
+        Assert.Equal("\e[200~a\rb\r[201~\e[201~", Encoding.UTF8.GetString(InputEncoder.EncodePaste("a\r\nb\n\e[201~", bracketed)));
+        // Removing one marker must not assemble another from the pieces around it.
+        Assert.Equal("\e[200~[20[201~1~echo injected\r\e[201~",
+            Encoding.UTF8.GetString(InputEncoder.EncodePaste("\e[20\e[201~1~echo injected\n", bracketed)));
         Assert.Equal("a\rb", Encoding.UTF8.GetString(InputEncoder.EncodePaste("a\nb", default)));
     }
 

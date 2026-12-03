@@ -12,6 +12,9 @@ public class TerminalWindow : Window
 {
     private string baseTitle;
     private bool ownsSession;
+    // The session last shown, kept so an owned one can be disposed on close: closing detaches the terminal (which
+    // clears its Session) before OnClosed runs.
+    private TerminalSession? shownSession;
 
     public TerminalWindow() : this(null, "Terminal")
     {
@@ -32,6 +35,8 @@ public class TerminalWindow : Window
         Terminal.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(Terminal.Title) or nameof(Terminal.IsRunning) or nameof(Terminal.ExitCode)) UpdateTitle();
+            // Explicit assignments only: detaching from the tree clears the session without raising this.
+            if (e.PropertyName == nameof(Terminal.Session)) shownSession = Terminal.Session;
         };
         if (session is not null)
         {
@@ -69,7 +74,7 @@ public class TerminalWindow : Window
         }
     }
 
-    private bool Capturing => Terminal.IsRunning && Terminal.IsActive;
+    private bool Capturing => Terminal.IsRunning && Terminal.IsActive && !IsInMovement;
 
     private bool IsEscape(KeyEvent key) =>
         key.Key == EscapeKey.Key && key.Modifiers == EscapeKey.Modifiers &&
@@ -115,7 +120,8 @@ public class TerminalWindow : Window
 
     protected override void OnClosed()
     {
-        var session = Terminal.Session;
+        var session = shownSession;
+        shownSession = null;
         Terminal.Session = null;
         if (ownsSession) session?.Dispose();
         base.OnClosed();

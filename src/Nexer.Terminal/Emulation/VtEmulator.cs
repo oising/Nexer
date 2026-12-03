@@ -24,7 +24,7 @@ public sealed partial class VtEmulator : IVtSink
     private readonly Stack<string> titleStack = new();
     private bool[] tabs;
     private GraphemeSegmenter segmenter;
-    private int clusterLength, anchorColumn, anchorRow, glIndex;
+    private int clusterLength, anchorColumn, anchorRow, glIndex, insertedWidth;
     private bool clusterOverflow;
     private Rune? lastPrinted;
     private SavedCursor savedPrimary, savedAlternate;
@@ -185,6 +185,13 @@ public sealed partial class VtEmulator : IVtSink
         scoped ReadOnlySpan<Rune> text = cluster.AsSpan(0, clusterLength);
         Span<Rune> fallback = stackalloc Rune[CellSurface.MaxClusterScalars + 1];
         int width = clusterOverflow ? 1 : UnicodeText.GetWidth(text, options.AmbiguousIsWide);
+        if (!clusterOverflow && width == 0 && text.Length + 1 > CellSurface.MaxClusterScalars)
+        {
+            // The synthetic dotted-circle base counts toward the cluster limit too.
+            clusterOverflow = true;
+            width = 1;
+        }
+
         if (clusterOverflow)
         {
             fallback[0] = Rune.ReplacementChar;
@@ -222,6 +229,7 @@ public sealed partial class VtEmulator : IVtSink
             }
 
             if (InsertMode) Buffer[CursorRow].Insert(CursorColumn, width, EraseStyle);
+            insertedWidth = InsertMode ? width : 0;
             anchorColumn = CursorColumn;
             anchorRow = CursorRow;
             lastPrinted = value;
@@ -236,11 +244,19 @@ public sealed partial class VtEmulator : IVtSink
             Index();
             anchorColumn = CursorColumn;
             anchorRow = CursorRow;
+            insertedWidth = 0;
         }
 
         // A wide glyph that cannot fit in the last column is clipped to a blank (as CellSurface does).
         bool clipped = width == 2 && anchorColumn == columns - 1;
         if (clipped) width = 1;
+        if (InsertMode && !newCluster && width != insertedWidth)
+        {
+            // The cluster's width changed after its cells were inserted: grow or shrink the gap to match.
+            if (width > insertedWidth) Buffer[anchorRow].Insert(anchorColumn + insertedWidth, width - insertedWidth, EraseStyle);
+            else Buffer[anchorRow].Delete(anchorColumn + width, insertedWidth - width, EraseStyle);
+            insertedWidth = width;
+        }
         var cell = clipped ? TerminalCell.Blank(CurrentStyle) : new TerminalCell
         {
             Rune = text[0],
@@ -639,7 +655,7 @@ public sealed partial class VtEmulator : IVtSink
         charsets[2] = saved.G2;
         charsets[3] = saved.G3;
         glIndex = saved.GlIndex;
-        Move(saved.Column, saved.Row);
+        Move(saved.Column, OriginMode ? Math.Clamp(saved.Row, ScrollTop, ScrollBottom) : saved.Row);
         WrapPending = saved.WrapPending && AutoWrap;
     }
 
