@@ -17,6 +17,8 @@ with builds, headless tests and a `--smoke` switch, never by launching the app a
    with `--smoke`, an `Application` XAML root with menus, one window + view model, and an xUnit test project.
    - NuGet (outside this repo): `Nexer.Ui` + `Nexer.Xaml` (build-time, dev dependency); tests add `Nexer.Ui.Testing`.
      Embedding a shell or CLI in a window: add `Nexer.Terminal` (`<Terminal>`/`TerminalWindow`).
+     Generic host + DI: add `Nexer.Extensions.Hosting`, then `builder.AddNexer<MyApplication>().AddStartupWindow<MainWindow>()`
+     and `await builder.Build().RunAsync()` (windows/view models get constructor injection; console logging is removed).
      Version `1.0.0-preview.1`.
    - Inside the Nexer repo: use project references + `<Import Project="...\build\Nexer.Xaml.targets" />` instead -
      copy the shape of `samples\Nexer.Demo\Nexer.Demo.csproj`.

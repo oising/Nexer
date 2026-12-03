@@ -261,7 +261,8 @@ public class Application : IResourceProvider
     {
         ArgumentNullException.ThrowIfNull(host);
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var registration = cancellationToken.Register(Exit);
+        // Exit via the posted queue: Attach resets the exit flag, so a direct Exit() before the loop attaches would be lost.
+        var registration = cancellationToken.Register(() => Post(Exit));
         var thread = new Thread(() =>
         {
             try
