@@ -1,0 +1,4 @@
+<TerminalWindow xmlns="https://nexer.dev/ui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                x:Class="Nexer.Demo.DemoTerminalWindow"
+                BaseTitle="Terminal" Width="82" Height="26" Centered="True" />

@@ -6,7 +6,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Nexer.Rendering\Nexer.Rendering.csproj" />
-    <ProjectReference Include="..\..\src\Nexer.Emulation\Nexer.Emulation.csproj" />
+    <ProjectReference Include="..\..\src\Nexer.Terminal\Nexer.Terminal.csproj" />
   </ItemGroup>
   <PropertyGroup>
     <IsPackable>false</IsPackable>

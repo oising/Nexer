@@ -57,6 +57,8 @@ public partial class DemoApplication : Application
 
     private void OnBindingDemo(object? sender, EventArgs e) => Windows.Add(new DemoBindingWindow());
 
+    private void OnTerminal(object? sender, EventArgs e) => Windows.Add(new DemoTerminalWindow());
+
     private void OnTranslucence(object? sender, EventArgs e) => Translucence = TranslucenceItem.Checked;
 
     private void OnHideStatusBar(object? sender, EventArgs e) => HideStatusBar = StatusBarItem.Checked;

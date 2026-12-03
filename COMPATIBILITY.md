@@ -1,9 +1,11 @@
-# Nexer initial headless profile
+# Nexer terminal emulator profile (`Nexer.Terminal.Emulation.VtEmulator`)
 
-This is a deliberately limited UTF-8/seven-bit text terminal, not a complete
-xterm/VT220 implementation. No DA identity or reply-producing feature is
-advertised yet. Unsupported well-formed commands and all OSC/DCS/SOS/PM/APC
-payloads are consumed without side effects. Dimensions are fixed at construction.
+`VtEmulator` (package `Nexer.Terminal`) is an xterm-compatible emulator: it backs the `<Terminal>` control and is
+also used headlessly, for example as the independent oracle for `VtRenderer` round-trip tests. It replaces the
+former `Nexer.Emulation` package. It targets what full-screen programs (shells, editors, pagers, multiplexers and
+Nexer itself) use. It is not a complete VT220/xterm implementation; see "Not supported" below.
+Query replies (DA, DSR, DECRQM, XTVERSION, XTWINOPS, OSC colour queries) are delivered through `Respond`. When
+`Respond` is null, replies are dropped.
 
 ## Text and storage
 
@@ -26,7 +28,7 @@ cluster with U+FFFD and discards extensions until the next grapheme boundary.
 Segmentation still proceeds with constant state while discarding extensions.
 Exhausting the live cluster UTF-16-byte budget substitutes U+FFFD while preserving
 the requested cell footprint. Ordinary scalars do not require cluster storage.
-Unique cluster strings are reference-counted, deduplicated per surface, and
+In `Screen`, unique cluster strings are reference-counted, deduplicated per surface, and
 released when erased/overwritten/scrolled out. The byte budget counts UTF-16
 payload, not CLR object overhead; metadata is bounded by the high-water number
 of live cluster entries. Handles and row spans are borrowed until mutation.
@@ -89,12 +91,13 @@ rules are identical for single-feed and arbitrarily partitioned input.
 
 ## SGR
 
-Supported flags: 1 bold, 2 faint, 3 italic, 4 underline, 5 blink, 7 inverse,
+Supported flags: 1 bold, 2 faint, 3 italic, 4 underline (21 too), 5/6 blink, 7 inverse,
 8 conceal, 9 strike. Resets: 0 all, 22 bold+faint, 23/24/25/27/28/29 corresponding
 flags. Blink is stored, not animated. Colors: 30-37/40-47, 90-97/100-107,
 39/49 defaults, `38/48;5;index`, `38/48;2;r;g;b`, `38/48:5:index`,
-`38/48:2:r:g:b`, and `38/48:2::r:g:b` (also color space 0).
-`4:0`/`4:1` clear/set underline; other substyles are ignored.
+`38/48:2:r:g:b`, and `38/48:2:<colour-space>:r:g:b` (the colour-space id is ignored, as in xterm).
+`4:0` clears underline and other `4:n` substyles set it. SGR 58 (underline colour) is not representable and ends
+the command.
 
 Missing/zero SGR parameters reset rendition. RGB/index components must be in
 0..255. Unsupported codes/groups are ignored. Invalid extended semicolon color
@@ -102,22 +105,38 @@ groups stop the remainder of that SGR (earlier valid changes remain); invalid
 colon groups are ignored as a unit. Numeric parse failure/parameter overflow
 rejects the entire command without partial changes.
 
+## Beyond the base matrix
+
+- Editing: ICH/DCH (`@`/`P`), IL/DL (`L`/`M`), REP (`b`), CHT/CBT (`I`/`Z`), IRM (`CSI 4 h`), LNM (`CSI 20 h`).
+- Screens: `?47`/`?1047`/`?1048`/`?1049` with a real alternate buffer. The primary screen keeps scrollback
+  (`ScrollbackLines`). `Resize` keeps content (no reflow) and resets margins.
+- Character sets: G0-G3 designation, SO/SI, LS2/LS3, DEC Special Graphics; `ESC # 8` (DECALN).
+- Modes for input encoding: `?1` DECCKM, DECKPAM/DECKPNM and `?66`, mouse `?9`/`?1000`/`?1002`/`?1003`
+  with `?1005`/`?1006`/`?1015` encodings, `?1004` focus, `?1007` alternate scroll, `?2004` bracketed paste,
+  `?2026` synchronized output, `?5` reverse video, `?12` cursor blink, DECSCUSR cursor shape.
+- OSC 0/1/2 titles (plus XTWINOPS 22/23 title stack), OSC 4/10/11/12 colour queries, OSC 52 clipboard writes
+  only when `AllowClipboardWrite` is set.
+
 ## Resource and lifecycle limits
 
-Default geometry limit: 1,000,000 cells. Default live cluster payload: 1 MiB.
-Default control-string payload: 4096 bytes; raw header: 128 bytes.
+Default geometry limit (`MaxCells`): 1,000,000 cells, checked by the constructor and `Resize`.
+Default live cluster payload of `Screen` (`MaxClusterBytes`): 1 MiB.
+Default control-string payload (`MaxStringBytes`): 64 KiB; raw sequence header: 256 bytes.
 Interpreted parameters: at most 32 fields, each at most 1,000,000.
-Allocation checks precede geometry multiplication. Surface damage is monotonic
-whole-row generations; consumers keep independent acknowledged generations and
-must establish an initial baseline. Cursor/mode properties must also be compared
-by consumers; a cursor-only command does not dirty otherwise unchanged cells.
+`Screen` damage is monotonic whole-row generations, advanced only for cells that changed since the previous
+read of `Screen`. Consumers keep independent acknowledged generations and must establish an initial baseline.
+Cursor/mode properties must also be compared by consumers; a cursor-only command does not dirty otherwise
+unchanged cells. `VtEmulator.Version` increments on every feed, for cheap "anything changed" checks.
 
 `Feed` is synchronous and retains no input buffer. Scanner callbacks use borrowed
-spans. `CompleteInput` replaces incomplete UTF-8, discards partial sequences, and
+spans. `Complete` replaces incomplete UTF-8, discards partial sequences, and
 seals the last cluster; it does not reset screen/modes. A later feed begins new
 text continuity. Instances require exclusive single-owner access, including
 callbacks; do not mutate a screen obtained by downcasting its read-only view.
 Synchronous sink/user callback failures fault that input stream; discard it.
 
-No resize/reflow, history, alternate buffers, DEC special graphics, insert/delete
-editing, device reports, input encoding, native hosting, or output renderer yet.
+## Not supported
+
+Reflow on resize, left/right margins (DECSLRM), DECCOLM 132-column switching, double-width/height lines,
+VT52 mode, national replacement character sets, printer controls, sixel/iTerm2 images, and OSC 8 hyperlinks
+(parsed and ignored).

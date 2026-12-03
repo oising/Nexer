@@ -1,22 +1,22 @@
 using System.Collections.Concurrent;
 using System.Text;
-using Nexer.Emulation;
+using Nexer.Terminal.Emulation;
 using Nexer.Hosting.Platform;
 
 namespace Nexer.Hosting.Tests;
 
-/// <summary>A scripted platform whose output is interpreted by the Nexer.Emulation terminal.</summary>
+/// <summary>A scripted platform whose output is interpreted by the Nexer.Terminal emulator.</summary>
 internal sealed class FakePlatform : ITerminalPlatform
 {
     private readonly BlockingCollection<byte[]> input = [];
     private readonly Lock gate = new();
     private readonly List<string> log = [];
-    private Terminal terminal;
+    private VtEmulator terminal;
 
     public FakePlatform(int columns = 20, int rows = 5)
     {
         Size = new TerminalSize(columns, rows);
-        terminal = new Terminal(columns, rows);
+        terminal = new VtEmulator(columns, rows);
     }
 
     public volatile bool FailWrites;
@@ -65,7 +65,7 @@ internal sealed class FakePlatform : ITerminalPlatform
 
     public void ResizeTerminal(int columns, int rows)
     {
-        lock (gate) terminal = new Terminal(columns, rows);
+        lock (gate) terminal = new VtEmulator(columns, rows);
         Size = new TerminalSize(columns, rows);
     }
 

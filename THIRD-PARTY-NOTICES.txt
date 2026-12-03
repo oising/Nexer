@@ -20,7 +20,8 @@ Jexer
 
 Nexer.Ui ports widget, windowing, theme and rendering logic from Jexer
 (https://gitlab.com/AutumnMeowMeow/jexer). Ported files are marked
-'Ported from Jexer <file>'.
+'Ported from Jexer <file>'. Nexer.Terminal's emulator and widget behaviour
+are modelled on Jexer's ECMA48, TTerminal and DECCharacterSets.
 
 The MIT License (MIT)
 

@@ -134,6 +134,25 @@ Person? edited = await dlg.ShowModalAsync<Person>();            // dialog calls 
 Use `async void` only for event handlers (`private async void OnDelete(object? s, EventArgs e)`), otherwise
 `_ = DoAsync();`. Dialog windows that size to the screen should build content in `OnAddedToApplication()`.
 
+## Embedded terminal (package `Nexer.Terminal`)
+
+```xml
+<Terminal Command="bash" Arguments="-l" Width="80" Height="24" />      <!-- starts when attached -->
+<Terminal Session="{Binding Shell}" />                                 <!-- view model owns a TerminalSession -->
+```
+
+```csharp
+var session = await TerminalSession.StartAsync(new PtyStartInfo { Command = "bash", Columns = 80, Rows = 24 });
+app.Windows.Add(new TerminalWindow(session, "Shell"));                 // keys go to the child; Shift+F10 = menu
+```
+
+- `Terminal`: `Command`, `Arguments`, `WorkingDirectory`, `Session`, `ScrollbackLines`, `CloseOnExit`; read-only
+  `Title`, `IsRunning`, `ExitCode`; events `Exited`, `StartFailed`, `TextSelected`.
+- `TerminalWindow` (also usable as a XAML root): `BaseTitle`, `EscapeKey`, `CloseOnExit`, `Terminal`.
+- Tests: drive a `TerminalSession` over `StreamConnection` (pipes) instead of a real PTY; `session.WaitForTextAsync`.
+  Session output arrives on a background thread, so keep `UiDriver` calls on one thread (a single-threaded
+  `SynchronizationContext`) and poll `Pump()` until the screen shows the text.
+
 ## Themes and colours
 
 - `ColorTheme` keys follow Jexer (`twindow.border`, `twindow.background`, `tlabel`, `tbutton.active`,

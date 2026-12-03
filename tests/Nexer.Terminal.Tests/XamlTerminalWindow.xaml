@@ -1,0 +1,5 @@
+<Window xmlns="https://nexer.dev/ui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Nexer.Terminal.Tests.XamlTerminalWindow" Title="XAML" Width="40" Height="10">
+  <Terminal x:Name="Term" X="0" Y="0" Width="38" Height="8"
+            Command="does-not-exist-nexer" Arguments="-c 'echo hi'" CloseOnExit="False" ScrollbackLines="50" />
+</Window>

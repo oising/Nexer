@@ -1,13 +1,13 @@
 using System.Text;
 using Nexer.Core;
 using Nexer.Core.Text;
-using Nexer.Emulation;
+using Nexer.Terminal.Emulation;
 
 namespace Nexer.Rendering.Tests;
 
 internal static class RenderTestHelpers
 {
-    public static string Render(VtRenderer renderer, IReadOnlyCellSurface surface, RenderCursor cursor = default, Terminal? terminal = null)
+    public static string Render(VtRenderer renderer, IReadOnlyCellSurface surface, RenderCursor cursor = default, VtEmulator? terminal = null)
     {
         using RenderFrame frame = renderer.Prepare(surface, cursor);
         byte[] bytes = frame.Bytes.ToArray();
@@ -45,7 +45,7 @@ internal static class RenderTestHelpers
         if (current.Length > 0) yield return current.ToString();
     }
 
-    public static void AssertScreenMatches(IReadOnlyCellSurface expected, Terminal terminal, RenderCursor cursor, string context = "")
+    public static void AssertScreenMatches(IReadOnlyCellSurface expected, VtEmulator terminal, RenderCursor cursor, string context = "")
     {
         IReadOnlyCellSurface actual = terminal.Screen;
         for (int row = 0; row < expected.Rows; row++)

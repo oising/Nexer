@@ -117,6 +117,41 @@ All types are in XML namespace `https://nexer.dev/ui`.
 - `StatusBar` (`Text`, `[Content] Keys`) of `StatusKey` (`Key`, `Text`, `Command`, `Click`); set
   `Window.StatusBar` (the desktop's status bar is shown when there are no windows).
 
+### Nexer.Terminal (separate package)
+
+Runs an interactive program on a pseudo-terminal and shows it in a window. The control is in the default XAML
+namespace (`https://nexer.dev/ui`) once the assembly is referenced.
+
+- `Terminal` (widget) — `Session` (a `TerminalSession`; bind it to let a view model own the process) or
+  `Command` / `Arguments` (split like a shell) / `WorkingDirectory` to start a process when the control is attached
+  (disposed on detach). `ScrollbackLines` (2000), `CloseOnExit`, `AllowClipboardWrite` (OSC 52, off). Read-only:
+  `Title` (OSC 0/2), `IsRunning`, `ExitCode`, `ScrollOffset`, `SelectedText`. Events (UI thread): `Exited`,
+  `StartFailed`, `TextSelected`, `ClipboardWrite`. `Send(string)` types text into the child.
+  Input: keys/paste/focus are encoded as xterm sequences (honouring cursor-key/keypad modes and bracketed paste);
+  the mouse is forwarded when the child enables tracking, otherwise drag selects text and the wheel scrolls back.
+  Shift+PgUp/PgDn/Home/End scroll back; typing snaps to the bottom. The PTY is resized with the control.
+  While the child runs and the control has focus, every key goes to it, even in an ordinary `Window` (Tab,
+  Alt+letter, F-keys, Ctrl+W, menu accelerators); `EscapeKey` (default Shift+F10) opens the menu bar. Host focus
+  changes (`Application.HostFocused`) are reported to the child when it enables mode 1004.
+- `TerminalWindow` — a window holding one `Terminal` that fills it, with the same key capture and `EscapeKey`.
+  Title is `"{BaseTitle} - {osc title}"` plus `" [exited N]"`. `OwnsSession`, `CloseOnExit`. Can be a XAML root.
+- `TerminalSession` — connection + emulator + I/O loops, usable without UI: `StartAsync(PtyStartInfo)`,
+  `new TerminalSession(ITerminalConnection, cols, rows)` + `Start()`, `Send`, `Resize`, `GetText()`,
+  `WaitForTextAsync(text, timeout)`, `Completion` (exit code), events `Updated`, `TitleChanged`, `Bell`, `Exited`.
+- Connections: `PtyConnection` (Porta.Pty; sets `TERM=xterm-256color`, `COLORTERM=truecolor`) and
+  `StreamConnection` (any stream pair: tests, sockets).
+- `VtEmulator` (`Nexer.Terminal.Emulation`) works headless on its own: `Feed(bytes)`, `Complete()` at EOF,
+  `Screen` (an `IReadOnlyCellSurface` of the visible primary/alternate screen), `GetText()`, `Respond` for replies.
+  It replaced `Nexer.Emulation` and is the oracle for the renderer fidelity tests. See `COMPATIBILITY.md`.
+- Not supported yet: reflow on resize, left/right margins (DECSLRM), sixel/inline images, VT52, 132-column mode.
+
+```xml
+<TerminalWindow xmlns="https://nexer.dev/ui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                x:Class="MyApp.ShellWindow" BaseTitle="Shell" Width="82" Height="26" Centered="True" />
+<!-- or inside any window -->
+<Terminal Command="bash" Arguments="-l" Width="80" Height="24" />
+```
+
 ### Testing (Nexer.Ui.Testing)
 
 - `HeadlessHost : ITerminalHost` with `ManualTimeProvider`, scripted input (`EnqueueKey`, `EnqueueGesture`,

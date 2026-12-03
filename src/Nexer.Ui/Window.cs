@@ -631,6 +631,13 @@ public class Window : Widget
             return;
         }
 
+        // A press inside the content keeps its release, even over the close or maximize buttons.
+        if (HasMouseCapture)
+        {
+            base.OnMouseUp(mouse);
+            return;
+        }
+
         if (mouse.IsLeft && MouseOnClose(mouse))
         {
             if (HideOnClose) application?.HideWindow(this);
@@ -690,6 +697,11 @@ public class Window : Widget
     /// <summary>Returns true if this window wants <paramref name="key"/> before menu accelerators are checked.</summary>
     protected internal virtual bool IsShortcutKey(KeyEvent key) => false;
 
+    /// <summary>True when the focused widget claims <paramref name="key"/> (see <see cref="Widget.CapturesKey"/>).</summary>
+    internal bool FocusCapturesKey(KeyEvent key) =>
+        !IsInMovement && DeepestActiveChild is { } focused && !ReferenceEquals(focused, this) &&
+        focused.IsEffectivelyEnabled && focused.CapturesKey(key);
+
     /// <inheritdoc/>
     protected internal override void OnKeypress(KeyEvent key)
     {
@@ -705,6 +717,12 @@ public class Window : Widget
         if (inKeyboardResize)
         {
             HandleKeyboardResize(key, plain, shift);
+            return;
+        }
+
+        if (FocusCapturesKey(key))
+        {
+            DeepestActiveChild.OnKeypress(key);
             return;
         }
 

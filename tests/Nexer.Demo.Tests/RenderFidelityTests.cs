@@ -1,5 +1,5 @@
 using Nexer.Core;
-using Nexer.Emulation;
+using Nexer.Terminal.Emulation;
 using Nexer.Rendering;
 using Nexer.Ui.Testing;
 
@@ -7,18 +7,18 @@ namespace Nexer.Demo.Tests;
 
 /// <summary>
 /// Full-stack fidelity: demo frames rendered to VT bytes by <see cref="VtRenderer"/> and replayed through the
-/// <see cref="Terminal"/> emulator must reproduce the frames the headless host captured.
+/// <see cref="VtEmulator"/> emulator must reproduce the frames the headless host captured.
 /// </summary>
 public class RenderFidelityTests
 {
-    private static void RenderInto(VtRenderer renderer, Terminal terminal, IReadOnlyCellSurface surface)
+    private static void RenderInto(VtRenderer renderer, VtEmulator terminal, IReadOnlyCellSurface surface)
     {
         using RenderFrame frame = renderer.Prepare(surface, RenderCursor.Hidden);
         terminal.Feed(frame.Bytes.ToArray());
         frame.Commit();
     }
 
-    private static void AssertSameScreen(UiDriver driver, Terminal terminal, string step)
+    private static void AssertSameScreen(UiDriver driver, VtEmulator terminal, string step)
     {
         var expected = driver.Frame;
         Assert.Equal(driver.Text(), ScreenDump.Text(terminal.Screen));
@@ -42,7 +42,7 @@ public class RenderFidelityTests
         var app = new DemoApplication();
         var driver = new UiDriver(app, 80, 25);
         var renderer = new VtRenderer(80, 25, new RendererOptions { Colors = ColorMode.TrueColor });
-        var terminal = new Terminal(80, 25);
+        var terminal = new VtEmulator(80, 25);
 
         // Full first frame: menu bar, desktop, main window, status bar.
         RenderInto(renderer, terminal, app.Screen!);

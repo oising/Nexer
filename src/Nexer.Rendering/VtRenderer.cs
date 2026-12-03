@@ -348,7 +348,7 @@ public sealed class VtRenderer
         int actual = count == 1 && glyph[0].Value < 0x7f ? 1 : UnicodeText.GetWidth(glyph, options.AmbiguousIsWide);
         if (actual == 0)
         {
-            // Lone combining marks get a dotted-circle base, matching Nexer.Emulation's policy.
+            // Lone combining marks get a dotted-circle base, matching VtEmulator's policy (Nexer.Terminal).
             runeScratch[0] = new Rune(0x25cc);
             glyph = runeScratch.AsSpan(0, count + 1);
             actual = 1;
