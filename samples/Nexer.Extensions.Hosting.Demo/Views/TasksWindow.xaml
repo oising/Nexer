@@ -1,0 +1,23 @@
+<Window xmlns="https://nexer.dev/ui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Nexer.Extensions.Hosting.Demo.Views"
+        x:Class="Nexer.Extensions.Hosting.Demo.Views.TasksWindow"
+        x:DataType="local:TasksViewModel"
+        Title="Tasks" Width="60" Height="18" Centered="True">
+  <Window.StatusBar>
+    <StatusBar Text="Type a task and press Enter">
+      <StatusKey Key="F10" Text="Menu" Command="Menu" />
+      <StatusKey Key="Alt+X" Text="Exit" Command="Exit" />
+    </StatusBar>
+  </Window.StatusBar>
+
+  <Label Text="New task:" X="1" Y="1" />
+  <Field x:Name="NewTaskField" X="12" Y="1" Width="30" Text="{Binding NewTask}" Submitted="OnSubmitted" />
+  <Button Text="&amp;Add" X="44" Y="1" Command="{Binding AddCommand}" />
+
+  <List X="1" Y="4" Width="40" Height="9" ItemsSource="{Binding Tasks}" SelectedItem="{Binding Selected}" />
+  <Button Text="&amp;Remove" X="44" Y="4" Command="{Binding RemoveCommand}" CommandParameter="{Binding Selected}" />
+
+  <Label X="1" Y="14" Width="25" Text="{Binding Summary}" />
+  <Label X="30" Y="14" Width="26" Text="{Binding Status.Uptime, StringFormat='Uptime: {0}'}" />
+</Window>

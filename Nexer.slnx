@@ -2,9 +2,11 @@
   <Folder Name="/samples/">
     <Project Path="samples/Nexer.Backend.Sample/Nexer.Backend.Sample.csproj" />
     <Project Path="samples/Nexer.Demo/Nexer.Demo.csproj" />
+    <Project Path="samples/Nexer.Extensions.Hosting.Demo/Nexer.Extensions.Hosting.Demo.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Nexer.Core/Nexer.Core.csproj" />
+    <Project Path="src/Nexer.Extensions.Hosting/Nexer.Extensions.Hosting.csproj" />
     <Project Path="src/Nexer.Hosting/Nexer.Hosting.csproj" />
     <Project Path="src/Nexer.Input/Nexer.Input.csproj" />
     <Project Path="src/Nexer.Rendering/Nexer.Rendering.csproj" />
@@ -19,6 +21,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Nexer.Core.Tests/Nexer.Core.Tests.csproj" />
     <Project Path="tests/Nexer.Demo.Tests/Nexer.Demo.Tests.csproj" />
+    <Project Path="tests/Nexer.Extensions.Hosting.Tests/Nexer.Extensions.Hosting.Tests.csproj" />
     <Project Path="tests/Nexer.Hosting.Tests/Nexer.Hosting.Tests.csproj" />
     <Project Path="tests/Nexer.Input.Tests/Nexer.Input.Tests.csproj" />
     <Project Path="tests/Nexer.Rendering.Tests/Nexer.Rendering.Tests.csproj" />

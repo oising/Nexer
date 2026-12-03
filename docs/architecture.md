@@ -58,12 +58,14 @@ agent's area, write it up in your final report; the coordinator brokers it.
 | `src\Nexer.Hosting` | `ConsoleTerminalHost`: raw mode, alternate screen, input/resize pumps, restore on exit. |
 | `src\Nexer.Ui` | The widget toolkit (port of Jexer): `Application`, `Window`, controls, menus, dialogs, layouts, XAML runtime types (`Nexer.Ui.Markup`), compiled data binding (`Nexer.Ui.Data`). |
 | `src\Nexer.Ui.Testing` | `HeadlessHost` / `UiDriver`: run an application without a terminal, script input, inspect frames, export SVG screenshots. |
+| `src\Nexer.Extensions.Hosting` | Generic host / DI integration: `AddNexer<TApp>()`, DI-built startup windows, a hosted service that ties the application and host lifetimes together. |
 | `src\Nexer.Xaml.Compiler` | XamlX-based compiler for the `https://nexer.dev/ui` namespace. |
 | `src\Nexer.Xaml.Build` + `build\Nexer.Xaml.targets` | Build step that compiles `.xaml` into the app assembly (Cecil). |
 | `src\Nexer.Xaml.Generators` | Source generator: typed `x:Name` fields and `InitializeComponent()`. |
 | `src\Nexer.Xaml.Loader` | Runtime (System.Reflection.Emit) XAML loader. |
 | `src\Nexer.Terminal` | Embedded terminal: `PtyConnection` (Porta.Pty: ConPTY / forkpty), `VtEmulator` (xterm-level, scrollback, alternate screen, mouse, bracketed paste), `TerminalSession`, the `Terminal` control and `TerminalWindow`. `VtEmulator` is also the independent oracle for the renderer round-trip, hosting and demo fidelity tests (it replaced `Nexer.Emulation`). |
 | `samples\Nexer.Demo` | XAML port of Jexer's demo application. |
+| `samples\Nexer.Extensions.Hosting.Demo` | Small app on the .NET generic host: DI-built application/windows/view models, a `BackgroundService` updating the UI. |
 | `samples\Nexer.Backend.Sample` | Low-level host/input/renderer sample without the widget toolkit. |
 | `tests\*` | xUnit tests per project, plus `Nexer.Ui.Xaml.Tests` (XAML against real controls) and `Nexer.Demo.Tests` (end-to-end). |
 

@@ -100,6 +100,28 @@ app.Windows.Add(new PersonWindow { DataContext = new PersonViewModel() });
 
 See [docs/xaml.md](docs/xaml.md) and [docs/binding.md](docs/binding.md).
 
+## Generic host and dependency injection
+
+`Nexer.Extensions.Hosting` runs a Nexer application on the .NET generic host. The application and startup windows
+are built by dependency injection, the host stops when the application exits, and Ctrl+C/SIGTERM or
+`IHost.StopAsync` exits the application:
+
+```csharp
+var builder = Host.CreateApplicationBuilder(args);
+builder.Services.AddSingleton<IPeopleRepository, PeopleRepository>();
+builder.Services.AddTransient<PersonViewModel>();
+builder.AddNexer<MyApplication>(o => o.Terminal = new ConsoleTerminalHostOptions { MouseMotion = true })
+       .AddStartupWindow<PersonWindow>()     // public PersonWindow(PersonViewModel vm) { InitializeComponent(); DataContext = vm; }
+       .AddWindow<AboutWindow>();            // resolve later with IServiceProvider.GetRequiredService<AboutWindow>()
+await builder.Build().RunAsync();
+```
+
+`builder.AddNexer` removes the console logger, because log output written to the console would corrupt the screen.
+Log to a file or another sink instead. The application is registered as a singleton (also resolvable as
+`Application`). To run on another terminal, for example a `HeadlessHost` in tests, set
+`NexerHostOptions.TerminalHostFactory`. See [samples/Nexer.Extensions.Hosting.Demo](samples/Nexer.Extensions.Hosting.Demo)
+for a complete app with injected services, a `BackgroundService` that updates the UI, and a `--smoke` switch.
+
 ## Develop and test without a terminal
 
 `Nexer.Ui.Testing` runs your whole application headlessly. You can script keys, typing and mouse clicks, then check
@@ -128,6 +150,7 @@ var style = driver.Style(1, 0);              // colours and attributes of any ce
 | `Nexer.Ui` | The widget toolkit. It brings in the terminal host and the VT layers. |
 | `Nexer.Xaml` | Compiling `.xaml` at build time and generating code-behind (a development dependency). |
 | `Nexer.Ui.Testing` | Running applications headlessly in tests, and exporting SVG screenshots. |
+| `Nexer.Extensions.Hosting` | Running applications on the .NET generic host with dependency injection (`builder.AddNexer<TApp>()`). |
 | `Nexer.Xaml.Loader` | Loading XAML text at runtime. |
 | `Nexer.Terminal` | Embedding interactive programs (bash, cmd, vim, ...) in a window: PTY + xterm-compatible emulator + `<Terminal>` control. |
 

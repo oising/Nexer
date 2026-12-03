@@ -1,0 +1,9 @@
+<Window xmlns="https://nexer.dev/ui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Nexer.Extensions.Hosting.Demo.Views.AboutWindow"
+        Title="About" Width="44" Height="10" Centered="True" Modal="True">
+  <Label Text="Nexer on the .NET generic host" X="1" Y="1" />
+  <Label x:Name="AppNameLabel" X="1" Y="3" Width="40" />
+  <Label x:Name="EnvironmentLabel" X="1" Y="4" Width="40" />
+  <Button Text="&amp;OK" X="17" Y="6" Click="OnOk" />
+</Window>
