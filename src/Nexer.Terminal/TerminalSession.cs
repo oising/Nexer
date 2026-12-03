@@ -76,6 +76,12 @@ public sealed class TerminalSession : IDisposable
     /// <summary>Completes with the exit code when the child exits and its output has been drained.</summary>
     public Task<int> Completion => exited.Task;
 
+    /// <summary>
+    /// True when the child exited while still producing output and draining was cut short after a few seconds, so
+    /// trailing output may be missing from the screen.
+    /// </summary>
+    public bool OutputTruncated { get; private set; }
+
     public string Title
     {
         get { lock (SyncRoot) return Emulator.Title; }
@@ -183,8 +189,23 @@ public sealed class TerminalSession : IDisposable
             while (!reader.IsCompleted)
             {
                 long idleSince = Math.Max(Interlocked.Read(ref lastRead), exitObserved);
-                if (Stopwatch.GetElapsedTime(idleSince) >= DrainIdleTimeout || Stopwatch.GetElapsedTime(exitObserved) >= DrainMaxTime) break;
+                if (Stopwatch.GetElapsedTime(idleSince) >= DrainIdleTimeout) break;
+                if (Stopwatch.GetElapsedTime(exitObserved) >= DrainMaxTime)
+                {
+                    OutputTruncated = true;
+                    break;
+                }
+
                 await Task.WhenAny(reader, Task.Delay(50)).ConfigureAwait(false);
+            }
+
+            if (!reader.IsCompleted)
+            {
+                // The output is still open (ConPTY, or a background job holding the PTY). The process is gone, so
+                // close the connection to end the read rather than leave the reader running after completion.
+                stopping.Cancel();
+                connection.Dispose();
+                await Task.WhenAny(reader, Task.Delay(DrainIdleTimeout)).ConfigureAwait(false);
             }
         }
 

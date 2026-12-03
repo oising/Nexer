@@ -22,7 +22,7 @@ public class Terminal : Widget
     private TerminalSession? session;
     private bool ownsSession, startRequested, exitDelivered;
     private int updatePending, startGeneration;
-    private Application? uiApplication;
+    private Application? uiApplication, exitingApplication;
     private string command = string.Empty, arguments = string.Empty, title = string.Empty;
     private string? workingDirectory;
     private bool closeOnExit, isRunning;
@@ -147,13 +147,29 @@ public class Terminal : Widget
         session.Send(InputEncoder.EncodeFocus(focused, Modes()));
     }
 
+    protected override void OnAttachedToTree()
+    {
+        base.OnAttachedToTree();
+        exitingApplication = Application;
+        if (exitingApplication is not null) exitingApplication.Exiting += OnApplicationExiting;
+    }
+
     protected override void OnDetachedFromTree()
     {
+        if (exitingApplication is not null) exitingApplication.Exiting -= OnApplicationExiting;
+        exitingApplication = null;
         // Any owned process is disposed below; a later re-attach starts Command afresh.
         startGeneration++;
         startRequested = false;
         Detach(disposeOwned: true);
         base.OnDetachedFromTree();
+    }
+
+    // Shutdown does not close windows, so owned processes (and startups still in flight) are released here.
+    private void OnApplicationExiting(object? sender, EventArgs e)
+    {
+        startGeneration++;
+        Detach(disposeOwned: true);
     }
 
     protected override void OnSizeChanged()
@@ -452,18 +468,35 @@ public class Terminal : Widget
                 Rows = Math.Max(1, Height),
             };
             var options = new VtEmulatorOptions { ScrollbackLines = ScrollbackLines, AllowClipboardWrite = AllowClipboardWrite };
-            started = await TerminalSession.StartAsync(info, options);
+            started = await TerminalSession.StartAsync(info, options).ConfigureAwait(false);
             if (app is null) { started.Dispose(); return; }
-            bool adopted = false;
-            await app.InvokeAsync(() =>
+            // Settled by the UI thread (adopted or not) or by application exit, after which posted work never runs.
+            var adoption = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Abandon(object? sender, EventArgs e) => adoption.TrySetResult(false);
+            app.Exiting += Abandon;
+            try
             {
-                // Discard the process if the control was detached, moved or given another session meanwhile.
-                if (generation != startGeneration || session is not null || !IsAttachedToTree || !ReferenceEquals(Application, app)) return;
-                Session = started;
-                ownsSession = true;
-                adopted = true;
-            });
-            if (!adopted) started.Dispose();
+                if (!app.IsRunning) adoption.TrySetResult(false);
+                else app.Post(() =>
+                {
+                    // Discard the process if the control was detached, moved or given another session meanwhile.
+                    if (adoption.Task.IsCompleted || generation != startGeneration || session is not null ||
+                        !IsAttachedToTree || !ReferenceEquals(Application, app))
+                    {
+                        adoption.TrySetResult(false);
+                        return;
+                    }
+
+                    Session = started;
+                    ownsSession = true;
+                    adoption.TrySetResult(true);
+                });
+                if (!await adoption.Task.ConfigureAwait(false)) started.Dispose();
+            }
+            finally
+            {
+                app.Exiting -= Abandon;
+            }
         }
         catch (Exception e)
         {

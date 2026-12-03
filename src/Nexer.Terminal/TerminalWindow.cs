@@ -15,6 +15,7 @@ public class TerminalWindow : Window
     // The session last shown, kept so an owned one can be disposed on close: closing detaches the terminal (which
     // clears its Session) before OnClosed runs.
     private TerminalSession? shownSession;
+    private Application? exitingApplication;
 
     public TerminalWindow() : this(null, "Terminal")
     {
@@ -120,11 +121,33 @@ public class TerminalWindow : Window
 
     protected override void OnClosed()
     {
+        ReleaseSession();
+        base.OnClosed();
+    }
+
+    protected override void OnAttachedToTree()
+    {
+        base.OnAttachedToTree();
+        exitingApplication = Application;
+        if (exitingApplication is not null) exitingApplication.Exiting += OnApplicationExiting;
+    }
+
+    protected override void OnDetachedFromTree()
+    {
+        if (exitingApplication is not null) exitingApplication.Exiting -= OnApplicationExiting;
+        exitingApplication = null;
+        base.OnDetachedFromTree();
+    }
+
+    // Shutdown does not close windows, so an owned session would otherwise keep its child running.
+    private void OnApplicationExiting(object? sender, EventArgs e) => ReleaseSession();
+
+    private void ReleaseSession()
+    {
         var session = shownSession;
         shownSession = null;
         Terminal.Session = null;
         if (ownsSession) session?.Dispose();
-        base.OnClosed();
     }
 
     private void UpdateTitle()

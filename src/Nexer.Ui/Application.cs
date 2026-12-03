@@ -302,6 +302,8 @@ public class Application : IResourceProvider
 
     private void Detach()
     {
+        // Set before Exiting so a background thread that subscribes and then sees IsRunning true cannot miss it.
+        exitRequested = true;
         Exiting?.Invoke(this, EventArgs.Empty);
         foreach (var t in timers.ToArray()) t.Dispose();
         host = null;

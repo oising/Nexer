@@ -271,6 +271,75 @@ public class TerminalWidgetTests
     }
 
     [Fact]
+    public async Task ApplicationExitDisposesOwnedSessionsOnly()
+    {
+        using var ownedChild = new FakeChild();
+        using var sharedChild = new FakeChild();
+        var owned = new TerminalSession(ownedChild.Connection, 38, 8);
+        using var shared = new TerminalSession(sharedChild.Connection, 38, 8);
+        owned.Start();
+        shared.Start();
+        var app = new Application();
+        app.Windows.Add(new TerminalWindow(owned, "Owned") { Width = 40, Height = 10 });
+        app.Windows.Add(new TerminalWindow(shared, "Shared") { Width = 40, Height = 10, OwnsSession = false });
+        var run = app.RunAsync(new HeadlessHost(60, 20, TimeProvider.System), TestContext.Current.CancellationToken);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        app.Exit();
+        await run.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        Assert.True(owned.HasExited);
+        Assert.False(shared.HasExited);
+    }
+
+    /// <summary>Output that never ends, like a background job still writing to the PTY after the shell exited.</summary>
+    private sealed class EndlessStream : Stream
+    {
+        private int reads, disposed;
+        public int Reads => Volatile.Read(ref reads);
+        public bool IsDisposed => Volatile.Read(ref disposed) != 0;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(20, CancellationToken.None);
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            Interlocked.Increment(ref reads);
+            buffer.Span[0] = (byte)'x';
+            return 1;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            Volatile.Write(ref disposed, 1);
+            base.Dispose(disposing);
+        }
+    }
+
+    [Fact]
+    public async Task DrainAfterExitIsBoundedAndStopsTheReader()
+    {
+        var output = new EndlessStream();
+        var connection = new StreamConnection(output, Stream.Null);
+        using var session = new TerminalSession(connection, 10, 2);
+        session.Start();
+        connection.Complete(3);
+        Assert.Equal(3, await session.Completion.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
+        Assert.True(session.OutputTruncated);
+        Assert.True(output.IsDisposed);
+        int reads = output.Reads;
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+        Assert.Equal(reads, output.Reads);
+    }
+
+    [Fact]
     public void ClosingTheWindowDisposesItsOwnedSession() => UiThread.Run(async () =>
     {
         var (driver, window, session, child) = Create();
