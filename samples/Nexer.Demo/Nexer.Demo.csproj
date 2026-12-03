@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Nexer.Ui\Nexer.Ui.csproj" />
+    <ProjectReference Include="..\..\src\Nexer.Terminal\Nexer.Terminal.csproj" />
     <ProjectReference Include="..\..\src\Nexer.Ui.Testing\Nexer.Ui.Testing.csproj" />
     <ProjectReference Include="..\..\src\Nexer.Hosting\Nexer.Hosting.csproj" />
     <ProjectReference Include="..\..\src\Nexer.Xaml.Build\Nexer.Xaml.Build.csproj" ReferenceOutputAssembly="false" OutputItemType="NexerXamlBuildTool" />

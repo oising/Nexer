@@ -1,6 +1,6 @@
 ---
 name: nexer-tui
-description: Build text-mode (TUI) applications for VT terminals with Nexer, a .NET 10 Turbo Vision/Jexer-style windowing framework whose UI is authored in compiled XAML. Use when creating or modifying a Nexer app - windows, dialogs, menus, status bars, controls (Field, List, TreeView, ComboBox, SplitPane...), MVVM data binding with {Binding}/x:DataType, custom widgets that draw with DrawContext, or headless UI tests with UiDriver. Triggers - "Nexer", "Nexer.Ui", "TUI in .NET", "terminal UI app", "text-mode windows", "Turbo Vision style", "https://nexer.dev/ui".
+description: Build text-mode (TUI) applications for VT terminals with Nexer, a .NET 10 Turbo Vision/Jexer-style windowing framework whose UI is authored in compiled XAML. Use when creating or modifying a Nexer app - windows, dialogs, menus, status bars, controls (Field, List, TreeView, ComboBox, SplitPane...), an embedded terminal running bash/cmd/any CLI (Terminal, TerminalWindow), MVVM data binding with {Binding}/x:DataType, custom widgets that draw with DrawContext, or headless UI tests with UiDriver. Triggers - "Nexer", "Nexer.Ui", "TUI in .NET", "terminal UI app", "text-mode windows", "Turbo Vision style", "https://nexer.dev/ui".
 ---
 
 # Building TUI apps with Nexer
@@ -16,6 +16,7 @@ with builds, headless tests and a `--smoke` switch, never by launching the app a
 1. **Scaffold** from [assets/template](assets/template) (copy the folder, rename `MyApp`): app csproj, `Program.cs`
    with `--smoke`, an `Application` XAML root with menus, one window + view model, and an xUnit test project.
    - NuGet (outside this repo): `Nexer.Ui` + `Nexer.Xaml` (build-time, dev dependency); tests add `Nexer.Ui.Testing`.
+     Embedding a shell or CLI in a window: add `Nexer.Terminal` (`<Terminal>`/`TerminalWindow`).
      Version `1.0.0-preview.1`.
    - Inside the Nexer repo: use project references + `<Import Project="...\build\Nexer.Xaml.targets" />` instead -
      copy the shape of `samples\Nexer.Demo\Nexer.Demo.csproj`.

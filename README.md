@@ -69,6 +69,7 @@ To see everything in action, run the demo in Windows Terminal or any other VT te
 | Layout | `Panel`, `SplitPane`, `HScroller`/`VScroller`, `BoxLayout`, `AnchorLayout`, `StretchLayout` |
 | Menus and status | `Menu`, `MenuItem`, `SubMenu`, `MenuSeparator`, `StatusBar` + `StatusKey`, keyboard accelerators |
 | Dialogs | `MessageBox`, `InputBox`, `FileOpenBox`, modal windows (`await window.ShowModalAsync<T>()`) |
+| Terminal (`Nexer.Terminal`) | `Terminal` (run a shell or any CLI on a pseudo-terminal inside a window), `TerminalWindow`, `TerminalSession` |
 
 Windows can be moved, resized, zoomed, tiled and cascaded, and can be translucent. All of this works from the keyboard and
 the mouse. See [docs/controls.md](docs/controls.md) for the full API.
@@ -128,6 +129,7 @@ var style = driver.Style(1, 0);              // colours and attributes of any ce
 | `Nexer.Xaml` | Compiling `.xaml` at build time and generating code-behind (a development dependency). |
 | `Nexer.Ui.Testing` | Running applications headlessly in tests, and exporting SVG screenshots. |
 | `Nexer.Xaml.Loader` | Loading XAML text at runtime. |
+| `Nexer.Terminal` | Embedding interactive programs (bash, cmd, vim, ...) in a window: PTY + xterm-compatible emulator + `<Terminal>` control. |
 
 The underlying VT layers (cell surfaces, input decoder, diffing renderer, console host and a headless terminal
 emulator) are separate packages with no dependencies, so you can use them on their own. See [docs/core.md](docs/core.md).

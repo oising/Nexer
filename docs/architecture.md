@@ -63,6 +63,7 @@ agent's area, write it up in your final report; the coordinator brokers it.
 | `src\Nexer.Xaml.Build` + `build\Nexer.Xaml.targets` | Build step that compiles `.xaml` into the app assembly (Cecil). |
 | `src\Nexer.Xaml.Generators` | Source generator: typed `x:Name` fields and `InitializeComponent()`. |
 | `src\Nexer.Xaml.Loader` | Runtime (System.Reflection.Emit) XAML loader. |
+| `src\Nexer.Terminal` | Embedded terminal: `PtyConnection` (Porta.Pty: ConPTY / forkpty), `VtEmulator` (xterm-level, scrollback, alternate screen, mouse, bracketed paste), `TerminalSession`, the `Terminal` control and `TerminalWindow`. |
 | `samples\Nexer.Demo` | XAML port of Jexer's demo application. |
 | `samples\Nexer.Backend.Sample` | Low-level host/input/renderer sample without the widget toolkit. |
 | `tests\*` | xUnit tests per project, plus `Nexer.Ui.Xaml.Tests` (XAML against real controls) and `Nexer.Demo.Tests` (end-to-end). |

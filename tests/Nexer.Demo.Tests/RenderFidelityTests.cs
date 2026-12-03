@@ -5,6 +5,9 @@ using Nexer.Ui.Testing;
 
 namespace Nexer.Demo.Tests;
 
+// Inside Nexer.*, the Nexer.Terminal namespace would otherwise shadow the emulator type.
+using Terminal = Nexer.Emulation.Terminal;
+
 /// <summary>
 /// Full-stack fidelity: demo frames rendered to VT bytes by <see cref="VtRenderer"/> and replayed through the
 /// <see cref="Terminal"/> emulator must reproduce the frames the headless host captured.
