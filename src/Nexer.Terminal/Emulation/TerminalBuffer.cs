@@ -177,6 +177,12 @@ public sealed class TerminalBuffer
     /// <summary>Number of lines currently held in scrollback.</summary>
     public int ScrollbackCount => historyCount;
 
+    /// <summary>
+    /// Total lines dropped from the front of the scrollback (evicted when full, or cleared). Combined-view indices
+    /// shift down by this much, so callers can keep positions pointing at the same text.
+    /// </summary>
+    public long DiscardedLines { get; private set; }
+
     public TerminalLine this[int row] => lines[row];
 
     /// <summary>A scrollback line; 0 is the oldest.</summary>
@@ -195,6 +201,7 @@ public sealed class TerminalBuffer
 
     public void ClearScrollback()
     {
+        DiscardedLines += historyCount;
         Array.Clear(history);
         historyStart = historyCount = 0;
     }
@@ -300,6 +307,7 @@ public sealed class TerminalBuffer
             evicted = history[historyStart];
             history[historyStart] = line;
             historyStart = (historyStart + 1) % history.Length;
+            DiscardedLines++;
         }
         else
         {

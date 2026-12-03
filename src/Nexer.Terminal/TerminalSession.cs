@@ -174,10 +174,30 @@ public sealed class TerminalSession : IDisposable
 
     private async Task RunAsync()
     {
+        try
+        {
+            await RunCoreAsync().ConfigureAwait(false);
+        }
+        catch (Exception e)
+        {
+            // A failed reader (e.g. a throwing Updated subscriber) or a faulted exit task must still settle
+            // Completion and stop the I/O loops instead of leaving the session pending forever.
+            lock (SyncRoot) feedClosed = true;
+            stopping.Cancel();
+            syncTimer.Dispose();
+            writes.Writer.TryComplete();
+            connection.Dispose();
+            if (exited.TrySetException(e)) Exited?.Invoke(this, -1);
+        }
+    }
+
+    private async Task RunCoreAsync()
+    {
         var reader = ReadLoopAsync();
         var finished = await Task.WhenAny(reader, connection.Exited).ConfigureAwait(false);
         if (finished == reader)
         {
+            await reader.ConfigureAwait(false);
             // Output closed first. EOF does not mean the child exited (it may have redirected its descriptors), so
             // wait for the real exit; a stream connection has no process and completes when its output ends.
             if (connection is StreamConnection stream) stream.Complete();
@@ -207,6 +227,8 @@ public sealed class TerminalSession : IDisposable
                 connection.Dispose();
                 await Task.WhenAny(reader, Task.Delay(DrainIdleTimeout)).ConfigureAwait(false);
             }
+
+            if (reader.IsFaulted) await reader.ConfigureAwait(false);
         }
 
         int code = await connection.Exited.ConfigureAwait(false);
@@ -300,6 +322,13 @@ public sealed class TerminalSession : IDisposable
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException)
         {
+        }
+        finally
+        {
+            // Nothing consumes the queue once the writer stops (e.g. the child closed its input), so stop accepting
+            // input and release anything already queued.
+            writes.Writer.TryComplete();
+            while (reader.TryRead(out _)) { }
         }
     }
 

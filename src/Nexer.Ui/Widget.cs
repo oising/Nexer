@@ -17,6 +17,7 @@ namespace Nexer.Ui;
 public class Widget : ISupportInitialize, IResourceProvider, INotifyPropertyChanged
 {
     private readonly List<Widget> children = [];
+    private Widget? mouseCapture;
     private object? dataContext;
     private int width, height;
     private bool enabled = true;
@@ -547,6 +548,13 @@ public class Widget : ISupportInitialize, IResourceProvider, INotifyPropertyChan
     /// <summary>Whether Left/Right navigate between widgets when this widget has no children.</summary>
     protected internal virtual bool LeftRightSwitchesWidget => true;
 
+    /// <summary>
+    /// When true for the focused widget, <paramref name="key"/> is delivered straight to it, ahead of menu
+    /// accelerators, window shortcuts (Ctrl+W, F5, F6), the status bar and mnemonics. Used by widgets that forward
+    /// every key elsewhere, such as an embedded terminal running a program.
+    /// </summary>
+    protected internal virtual bool CapturesKey(KeyEvent key) => false;
+
     /// <summary>True while this widget or an ancestor is between BeginInit and EndInit.</summary>
     public bool IsLayoutSuspended => initDepth > 0 || (Parent?.IsLayoutSuspended ?? false);
 
@@ -947,8 +955,23 @@ public class Widget : ISupportInitialize, IResourceProvider, INotifyPropertyChan
 
     private void RouteMouse(UiMouseEvent mouse, Action<Widget, UiMouseEvent> handler)
     {
+        // A release goes to the child that received the press, even outside it, so drags and tracked gestures
+        // always see their end.
+        if (mouse.Action == MouseAction.Up && mouseCapture is { } captured)
+        {
+            mouseCapture = null;
+            if (captured.Parent == this)
+            {
+                handler(captured, mouse.RelativeTo(captured));
+                return;
+            }
+        }
+
+        bool press = mouse.Action == MouseAction.Down && !mouse.IsWheelUp && !mouse.IsWheelDown;
+        if (press) mouseCapture = null;
         if (ActiveChild is { } active && active.MouseWouldHit(mouse))
         {
+            if (press) mouseCapture = active;
             handler(active, mouse.RelativeTo(active));
             return;
         }
@@ -959,11 +982,15 @@ public class Widget : ISupportInitialize, IResourceProvider, INotifyPropertyChan
             if (w.MouseWouldHit(mouse))
             {
                 Activate(w);
+                if (press) mouseCapture = w;
                 handler(w, mouse.RelativeTo(w));
                 return;
             }
         }
     }
+
+    /// <summary>True while a child that received a mouse press is waiting for the release.</summary>
+    internal bool HasMouseCapture => mouseCapture is { } captured && captured.Parent == this;
 
     /// <summary>Dispatches pasted text (bracketed paste) to this widget (ignored when disabled).</summary>
     public void HandlePaste(string text)

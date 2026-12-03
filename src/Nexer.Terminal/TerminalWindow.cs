@@ -49,7 +49,11 @@ public class TerminalWindow : Window
     public Terminal Terminal { get; } = new() { X = 0, Y = 0 };
 
     /// <summary>Key that leaves the terminal and opens the menu bar while the child is running.</summary>
-    public KeyEvent EscapeKey { get; set; } = new(Key.F10, default, KeyModifiers.Shift);
+    public KeyEvent EscapeKey
+    {
+        get => Terminal.EscapeKey;
+        set => Terminal.EscapeKey = value;
+    }
 
     /// <summary>Dispose the session when the window closes (true for sessions passed to the constructor).</summary>
     public bool OwnsSession
@@ -75,25 +79,12 @@ public class TerminalWindow : Window
         }
     }
 
-    private bool Capturing => Terminal.IsRunning && Terminal.IsActive && !IsInMovement;
-
-    private bool IsEscape(KeyEvent key) =>
-        key.Key == EscapeKey.Key && key.Modifiers == EscapeKey.Modifiers &&
-        (key.Key != Key.Character || key.Char == EscapeKey.Char);
-
-    protected override bool IsShortcutKey(KeyEvent key) => Capturing && !IsEscape(key);
-
     protected override void OnKeypress(KeyEvent key)
     {
-        if (IsEscape(key))
+        // The escape key opens the menu even when the terminal is not the focused child.
+        if (Terminal.IsEscapeKey(key))
         {
             Application?.ExecuteCommand(Command.Menu);
-            return;
-        }
-
-        if (Capturing)
-        {
-            Terminal.ProcessKey(key);
             return;
         }
 
@@ -110,7 +101,7 @@ public class TerminalWindow : Window
     protected override void OnActivated()
     {
         base.OnActivated();
-        Terminal.NotifyFocus(true);
+        Terminal.NotifyFocus(Application?.HostFocused ?? true);
     }
 
     protected override void OnDeactivated()

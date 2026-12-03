@@ -22,7 +22,7 @@ public class Terminal : Widget
     private TerminalSession? session;
     private bool ownsSession, startRequested, exitDelivered;
     private int updatePending, startGeneration;
-    private Application? uiApplication, exitingApplication;
+    private Application? uiApplication;
     private string command = string.Empty, arguments = string.Empty, title = string.Empty;
     private string? workingDirectory;
     private bool closeOnExit, isRunning;
@@ -30,6 +30,8 @@ public class Terminal : Widget
     private int scrollOffset;
     private TerminalMouseButton heldButton;
     private (int Line, int Column)? selectionAnchor, selectionEnd;
+    private TerminalBuffer? selectionBuffer;
+    private long selectionDiscarded;
     private bool selecting;
 
     public Terminal()
@@ -50,6 +52,7 @@ public class Terminal : Widget
             session = value;
             ownsSession = false;
             if (value is not null) AttachSession(value);
+            Invalidate();
             OnPropertyChanged();
         }
     }
@@ -147,17 +150,34 @@ public class Terminal : Widget
         session.Send(InputEncoder.EncodeFocus(focused, Modes()));
     }
 
+    // The host window gaining or losing focus is reported to the child when this terminal has the keyboard.
+    private void OnHostFocusChanged(object? sender, EventArgs e)
+    {
+        if (sender is Application app && ReferenceEquals(app.FocusedWidget, this)) NotifyFocus(app.HostFocused);
+    }
+
     protected override void OnAttachedToTree()
     {
         base.OnAttachedToTree();
-        exitingApplication = Application;
-        if (exitingApplication is not null) exitingApplication.Exiting += OnApplicationExiting;
+        // Cached for session callbacks raised on background threads; refreshed on every attachment so a control
+        // moved to another application never posts to the previous one.
+        uiApplication = Application;
+        Volatile.Write(ref updatePending, 0);
+        if (uiApplication is not null)
+        {
+            uiApplication.Exiting += OnApplicationExiting;
+            uiApplication.HostFocusChanged += OnHostFocusChanged;
+        }
     }
 
     protected override void OnDetachedFromTree()
     {
-        if (exitingApplication is not null) exitingApplication.Exiting -= OnApplicationExiting;
-        exitingApplication = null;
+        if (uiApplication is not null)
+        {
+            uiApplication.Exiting -= OnApplicationExiting;
+            uiApplication.HostFocusChanged -= OnHostFocusChanged;
+        }
+        uiApplication = null;
         // Any owned process is disposed below; a later re-attach starts Command afresh.
         startGeneration++;
         startRequested = false;
@@ -180,7 +200,6 @@ public class Terminal : Widget
 
     protected override void Draw(DrawContext context)
     {
-        uiApplication ??= Application;
         if (session is null)
         {
             context.Clear(default);
@@ -209,6 +228,7 @@ public class Terminal : Widget
         {
             var emulator = session.Emulator;
             var buffer = emulator.Buffer;
+            SyncSelection(buffer);
             int history = emulator.IsAlternateScreen ? 0 : buffer.ScrollbackCount;
             int offset = Math.Min(scrollOffset, history);
             int top = history - offset;
@@ -266,7 +286,28 @@ public class Terminal : Widget
         }
     }
 
-    protected override void OnKeypress(KeyEvent key) => ProcessKey(key);
+    /// <summary>
+    /// Key that leaves the terminal and opens the menu bar. Every other key goes to the running child, ahead of
+    /// menu accelerators and window shortcuts such as Ctrl+W and F6.
+    /// </summary>
+    public KeyEvent EscapeKey { get; set; } = new(Key.F10, default, KeyModifiers.Shift);
+
+    internal bool IsEscapeKey(KeyEvent key) =>
+        key.Key == EscapeKey.Key && key.Modifiers == EscapeKey.Modifiers &&
+        (key.Key != Key.Character || key.Char == EscapeKey.Char);
+
+    protected override bool CapturesKey(KeyEvent key) => IsRunning && !IsEscapeKey(key);
+
+    protected override void OnKeypress(KeyEvent key)
+    {
+        if (IsEscapeKey(key) && Application is { } app)
+        {
+            app.ExecuteCommand(Nexer.Ui.Command.Menu);
+            return;
+        }
+
+        ProcessKey(key);
+    }
 
     internal void ProcessKey(KeyEvent key)
     {
@@ -369,9 +410,12 @@ public class Terminal : Widget
         }
 
         var modes = Modes();
-        if (Tracks(modes, mouse))
+        // A forwarded press always gets its release (even if Shift is now held), clamped to the terminal.
+        if (heldButton != TerminalMouseButton.None || Tracks(modes, mouse))
         {
-            Forward(TerminalMouseAction.Release, Map(mouse.Button) is var b && b != TerminalMouseButton.None ? b : heldButton, mouse, modes);
+            var button = heldButton != TerminalMouseButton.None ? heldButton : Map(mouse.Button);
+            var clamped = mouse with { X = Math.Clamp(mouse.X, 0, Math.Max(0, Width - 1)), Y = Math.Clamp(mouse.Y, 0, Math.Max(0, Height - 1)) };
+            if (modes.MouseTracking != MouseTrackingMode.None) Forward(TerminalMouseAction.Release, button, clamped, modes);
         }
 
         heldButton = TerminalMouseButton.None;
@@ -403,9 +447,52 @@ public class Terminal : Widget
         lock (session!.SyncRoot)
         {
             var emulator = session.Emulator;
+            SyncSelection(emulator.Buffer);
             int history = emulator.IsAlternateScreen ? 0 : emulator.Buffer.ScrollbackCount;
             return (history - Math.Min(scrollOffset, history) + y, x);
         }
+    }
+
+    // Keeps selection endpoints on the same text when the bounded history drops lines from its front, and drops
+    // the selection when its text is gone or the emulator switched screens. Call under the session's SyncRoot.
+    private void SyncSelection(TerminalBuffer buffer)
+    {
+        long discarded = buffer.DiscardedLines;
+        if (selectionAnchor is not { } anchor || selectionEnd is not { } end)
+        {
+            selectionBuffer = buffer;
+            selectionDiscarded = discarded;
+            return;
+        }
+
+        if (!ReferenceEquals(buffer, selectionBuffer))
+        {
+            ResetSelection();
+            selectionBuffer = buffer;
+            selectionDiscarded = discarded;
+            return;
+        }
+
+        if (discarded == selectionDiscarded) return;
+        int shift = (int)Math.Min(int.MaxValue, discarded - selectionDiscarded);
+        selectionDiscarded = discarded;
+        anchor = (anchor.Line - shift, anchor.Column);
+        end = (end.Line - shift, end.Column);
+        if (anchor.Line < 0 && end.Line < 0)
+        {
+            ResetSelection();
+            return;
+        }
+
+        selectionAnchor = anchor.Line < 0 ? (0, 0) : anchor;
+        selectionEnd = end.Line < 0 ? (0, 0) : end;
+    }
+
+    private void ResetSelection()
+    {
+        selectionAnchor = selectionEnd = null;
+        selecting = false;
+        SelectedText = string.Empty;
     }
 
     private static int Compare((int Line, int Column) a, (int Line, int Column) b) =>
@@ -420,12 +507,13 @@ public class Terminal : Widget
     private string ExtractSelection()
     {
         if (session is null) return string.Empty;
-        var (start, end) = SelectionRange();
-        if (start is null || end is null) return string.Empty;
         var builder = new StringBuilder();
         lock (session.SyncRoot)
         {
             var buffer = session.Emulator.Buffer;
+            SyncSelection(buffer);
+            var (start, end) = SelectionRange();
+            if (start is null || end is null) return string.Empty;
             int total = (session.Emulator.IsAlternateScreen ? 0 : buffer.ScrollbackCount) + buffer.Rows;
             for (int lineIndex = start.Value.Line; lineIndex <= end.Value.Line && lineIndex < total; lineIndex++)
             {
@@ -558,7 +646,11 @@ public class Terminal : Widget
         if (sender is TerminalSession exited) HandleExit(exited, code);
     });
 
-    private void OnSessionClipboard(object? sender, string text) => Post(() => ClipboardWrite?.Invoke(this, text));
+    private void OnSessionClipboard(object? sender, string text) => Post(() =>
+    {
+        // Ignore writes queued by a session that has since been replaced or cleared.
+        if (ReferenceEquals(sender, session)) ClipboardWrite?.Invoke(this, text);
+    });
 
     // Delivers a session's exit once, and only while it is still the displayed session.
     private void HandleExit(TerminalSession exited, int code)

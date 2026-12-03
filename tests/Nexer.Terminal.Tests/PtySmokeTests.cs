@@ -17,8 +17,9 @@ public class PtySmokeTests
         {
             session = await TerminalSession.StartAsync(info, cancellationToken: TestContext.Current.CancellationToken);
         }
-        catch (Exception e) when (e is not Xunit.Sdk.XunitException)
+        catch (Exception e) when (e is PlatformNotSupportedException or DllNotFoundException or EntryPointNotFoundException)
         {
+            // Only hosts without PTY support (no ConPTY / native library) skip; other startup errors are failures.
             Assert.Skip($"PTY unavailable: {e.Message}");
             return;
         }

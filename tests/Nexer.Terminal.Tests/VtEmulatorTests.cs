@@ -383,6 +383,27 @@ public class VtEmulatorTests
     }
 
     [Fact]
+    public void ScreenReleasesStaleClustersBeforeWritingNewOnes()
+    {
+        // Room for one 3-byte cluster: the old one must be released before the new one, wherever they are.
+        var vt = new VtEmulator(4, 2, new VtEmulatorOptions { MaxClusterBytes = 4 });
+        vt.Feed("\e[1;2He\u0301");
+        Assert.Equal("e\u0301", vt.Screen.GetText(1, 0));
+        vt.Feed("\e[2J\e[Ho\u0301");
+        Assert.Equal("o\u0301", vt.Screen.GetText(0, 0));
+        Assert.Equal(" ", vt.Screen.GetText(1, 0));
+    }
+
+    [Fact]
+    public void XtGetTcapWithInvalidHexDoesNotEchoTheRequest()
+    {
+        var (vt, replies) = Create();
+        vt.Feed("\eP+qzz;echo\e\\");
+        Assert.Equal(2, replies.Count);
+        Assert.All(replies, r => Assert.Equal(FakeChild.Escape("\eP0+r\e\\"), FakeChild.Escape(r)));
+    }
+
+    [Fact]
     public void CellLimitRejectsOversizedScreens()
     {
         var options = new VtEmulatorOptions { MaxCells = 100 };

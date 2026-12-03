@@ -2,6 +2,7 @@ using System.IO.Pipes;
 using System.Text;
 using Nexer.Core;
 using Nexer.Input;
+using Nexer.Terminal.Emulation;
 using Nexer.Terminal.Pty;
 using Nexer.Ui;
 using Nexer.Ui.Testing;
@@ -201,9 +202,9 @@ public class TerminalWidgetTests
         Assert.Equal("Shell - vim", window.Title);
         child.Exit(3);
         await session.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken);
-        driver.Pump();
+        // Completion is set before the session raises Exited, so wait for the UI to receive it.
+        await RenderedAsync(driver, _ => !window.Terminal.IsRunning);
         Assert.Equal("Shell - vim [exited 3]", window.Title);
-        Assert.False(window.Terminal.IsRunning);
     });
 
     [Fact]
@@ -402,6 +403,134 @@ public class TerminalWidgetTests
         Assert.False(window.Terminal.IsRunning);
         Assert.Equal(string.Empty, window.Terminal.Title);
         Assert.Equal("Shell", window.Title);
+        Assert.Equal("  ", driver.Row(2, 1, 2));
+    });
+
+    [Fact]
+    public void ClipboardWriteFromADetachedSessionIsIgnored() => UiThread.Run(async () =>
+    {
+        using var child = new FakeChild();
+        using var session = new TerminalSession(child.Connection, 38, 8, new VtEmulatorOptions { AllowClipboardWrite = true });
+        session.Start();
+        var window = new TerminalWindow(session, "Shell") { Centered = false, Width = 40, Height = 10 };
+        var app = new Application();
+        app.Windows.Add(window);
+        var driver = new UiDriver(app, 60, 20);
+        string? copied = null;
+        window.Terminal.ClipboardWrite += (_, text) => copied = text;
+        var written = new TaskCompletionSource();
+        session.ClipboardWrite += (_, _) => written.TrySetResult();
+        child.Write("\e]52;c;aGk=\a");
+        await written.Task.WaitAsync(Timeout, TestContext.Current.CancellationToken);
+        window.Terminal.Session = null;
+        driver.Pump();
+        Assert.Null(copied);
+    });
+
+    [Fact]
+    public void SelectionFollowsTextWhenScrollbackEvicts() => UiThread.Run(async () =>
+    {
+        using var child = new FakeChild();
+        using var session = new TerminalSession(child.Connection, 38, 8, new VtEmulatorOptions { ScrollbackLines = 2 });
+        session.Start();
+        var window = new TerminalWindow(session, "Shell") { Centered = false, X = 0, Y = 0, Width = 40, Height = 10 };
+        var app = new Application();
+        app.Windows.Add(window);
+        var driver = new UiDriver(app, 60, 20);
+        await ShowAsync(driver, session, child, string.Join("\r\n", Enumerable.Range(0, 8).Select(i => $"a{i}")), "a7");
+        driver.Drag(1, 5, 2, 5);
+        Assert.Equal("a3", window.Terminal.SelectedText);
+
+        // a0-a3 scroll into a two-line history, evicting a0 and a1.
+        await ShowAsync(driver, session, child, "\r\na8\r\na9\r\na10\r\na11", "a11");
+        driver.Key(Key.Home, KeyModifiers.Shift);
+        Assert.Equal("a3", driver.Row(3, 1, 2));
+        Assert.True(driver.Style(1, 3).Flags.HasFlag(CellStyleFlags.Inverse));
+        Assert.False(driver.Style(1, 2).Flags.HasFlag(CellStyleFlags.Inverse));
+        Assert.False(driver.Style(1, 5).Flags.HasFlag(CellStyleFlags.Inverse));
+    });
+
+    [Fact]
+    public void SelectionDragReleasedOverTheCloseBoxDoesNotCloseTheWindow() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = Create();
+        using var _ = child;
+        await ShowAsync(driver, session, child, "hello world", "world");
+        string? selected = null;
+        window.Terminal.TextSelected += (_, t) => selected = t;
+        driver.Drag(7, 2, 3, 0);
+        Assert.Contains(window, driver.Application.Windows);
+        Assert.NotNull(selected);
+    });
+
+    [Fact]
+    public void MouseReleaseWithShiftIsStillForwarded() => UiThread.Run(async () =>
+    {
+        var (driver, _, session, child) = Create();
+        using var _ = child;
+        await ShowAsync(driver, session, child, "\e[?1000h\e[?1006hready", "ready");
+        driver.Mouse(MouseEventKind.Down, 3, 2);
+        driver.Host.EnqueueMouse(MouseEventKind.Up, 3, 2, modifiers: KeyModifiers.Shift);
+        driver.Pump();
+        string received = await child.WaitForInputAsync("m");
+        Assert.EndsWith(";3;1m", received);
+    });
+
+    [Fact]
+    public async Task ThrowingUpdatedHandlerFaultsCompletion()
+    {
+        using var child = new FakeChild();
+        using var session = new TerminalSession(child.Connection, 10, 2);
+        session.Updated += (_, _) => throw new InvalidOperationException("boom");
+        session.Start();
+        child.Write("x");
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => session.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken));
+    }
+
+    private static (UiDriver Driver, Window Window, Terminal Terminal, FakeChild Child) CreatePlain()
+    {
+        var child = new FakeChild();
+        var session = new TerminalSession(child.Connection, 38, 8);
+        session.Start();
+        var terminal = new Terminal { X = 0, Y = 0, Width = 38, Height = 8, Session = session };
+        var window = new Window { Title = "Plain", X = 0, Y = 0, Width = 40, Height = 10 };
+        window.Children.Add(terminal);
+        var app = new Application();
+        app.Windows.Add(window);
+        return (new UiDriver(app, 60, 20), window, terminal, child);
+    }
+
+    [Fact]
+    public void TerminalInAPlainWindowCapturesWindowShortcuts() => UiThread.Run(async () =>
+    {
+        var (driver, window, terminal, child) = CreatePlain();
+        using var _ = child;
+        using var __ = terminal.Session;
+        driver.Press("Ctrl+W");
+        driver.Key(Key.F6);
+        driver.Key(Key.F5);
+        driver.Key(Key.Tab);
+        await child.WaitForInputAsync("\t");
+        Assert.Equal(FakeChild.Escape("\x17\e[17~\e[15~\t"), FakeChild.Escape(child.Received));
+        Assert.Contains(window, driver.Application.Windows);
+        Assert.False(window.IsMaximized);
+    });
+
+    [Fact]
+    public void HostFocusChangesReachTheFocusedTerminal() => UiThread.Run(async () =>
+    {
+        var (driver, _, terminal, child) = CreatePlain();
+        using var _ = child;
+        using var __ = terminal.Session;
+        child.Write("\e[?1004hready");
+        await terminal.Session!.WaitForTextAsync("ready", Timeout, TestContext.Current.CancellationToken);
+        driver.Host.Enqueue(new FocusEvent(false));
+        driver.Pump();
+        driver.Host.Enqueue(new FocusEvent(true));
+        driver.Pump();
+        await child.WaitForInputAsync("\e[I");
+        Assert.Equal(FakeChild.Escape("\e[O\e[I"), FakeChild.Escape(child.Received));
     });
 
     [Fact]

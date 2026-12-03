@@ -260,6 +260,14 @@ public sealed partial class VtEmulator
             foreach (var hex in text[2..].Split(';'))
             {
                 string? name = DecodeHex(hex);
+                // Only validated hex is echoed: the payload may contain CR or other controls that the shell would
+                // execute if reflected back as input.
+                if (name is null)
+                {
+                    Reply("\eP0+r\e\\");
+                    continue;
+                }
+
                 string? value = name switch
                 {
                     "TN" or "name" => "xterm-256color",

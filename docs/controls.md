@@ -130,9 +130,11 @@ namespace (`https://nexer.dev/ui`) once the assembly is referenced.
   Input: keys/paste/focus are encoded as xterm sequences (honouring cursor-key/keypad modes and bracketed paste);
   the mouse is forwarded when the child enables tracking, otherwise drag selects text and the wheel scrolls back.
   Shift+PgUp/PgDn/Home/End scroll back; typing snaps to the bottom. The PTY is resized with the control.
-- `TerminalWindow` — a window holding one `Terminal` that fills it. While the child runs every key goes to it
-  (Tab, Alt+letter, F-keys, Ctrl+W); `EscapeKey` (default Shift+F10) opens the menu bar. Title is
-  `"{BaseTitle} - {osc title}"` plus `" [exited N]"`. `OwnsSession`, `CloseOnExit`. Can be a XAML root.
+  While the child runs and the control has focus, every key goes to it, even in an ordinary `Window` (Tab,
+  Alt+letter, F-keys, Ctrl+W, menu accelerators); `EscapeKey` (default Shift+F10) opens the menu bar. Host focus
+  changes (`Application.HostFocused`) are reported to the child when it enables mode 1004.
+- `TerminalWindow` — a window holding one `Terminal` that fills it, with the same key capture and `EscapeKey`.
+  Title is `"{BaseTitle} - {osc title}"` plus `" [exited N]"`. `OwnsSession`, `CloseOnExit`. Can be a XAML root.
 - `TerminalSession` — connection + emulator + I/O loops, usable without UI: `StartAsync(PtyStartInfo)`,
   `new TerminalSession(ITerminalConnection, cols, rows)` + `Start()`, `Send`, `Resize`, `GetText()`,
   `WaitForTextAsync(text, timeout)`, `Completion` (exit code), events `Updated`, `TitleChanged`, `Bell`, `Exited`.

@@ -221,6 +221,12 @@ public class Application : IResourceProvider
     /// <summary>Raised on the UI thread when the loop is about to exit.</summary>
     public event EventHandler? Exiting;
 
+    /// <summary>Whether the host terminal window has focus, as last reported by the host (DEC 1004).</summary>
+    public bool HostFocused { get; private set; } = true;
+
+    /// <summary>Raised on the UI thread when <see cref="HostFocused"/> changes.</summary>
+    public event EventHandler? HostFocusChanged;
+
     /// <inheritdoc/>
     public bool TryGetResource(string key, out object? value)
     {
@@ -494,6 +500,10 @@ public class Application : IResourceProvider
             case PasteEvent paste:
                 if (ActiveMenu == null) (ActiveWindow ?? (Widget?)desktop)?.HandlePaste(paste.Text);
                 break;
+            case FocusEvent focus when focus.Focused != HostFocused:
+                HostFocused = focus.Focused;
+                HostFocusChanged?.Invoke(this, EventArgs.Empty);
+                break;
         }
     }
 
@@ -506,7 +516,9 @@ public class Application : IResourceProvider
         }
 
         var window = ActiveWindow;
-        bool windowWillShortcut = window != null ? window.IsShortcutKey(key) : desktop?.IsShortcutKey(key) == true;
+        bool windowWillShortcut = window != null
+            ? window.IsShortcutKey(key) || window.FocusCapturesKey(key)
+            : desktop is not null && (desktop.IsShortcutKey(key) || desktop.FocusCapturesKey(key));
         if (!windowWillShortcut && !IsModalActive)
         {
             var item = Menus.FindAccelerator(key);
