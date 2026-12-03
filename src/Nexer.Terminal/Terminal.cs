@@ -216,7 +216,7 @@ public class Terminal : Widget
         if (!exitDelivered && session.HasExited)
         {
             var exited = session;
-            Post(() => HandleExit(exited, exited.ExitCode ?? 0));
+            Post(() => HandleExit(exited, exited.ExitCode ?? -1));
         }
         else if (session.Title != Title)
         {
@@ -606,7 +606,7 @@ public class Terminal : Widget
         scrollOffset = 0;
         if (Width > 0 && Height > 0) value.Resize(Width, Height);
         // Delivered here if there is an application, otherwise by the first Draw.
-        if (value.HasExited) Post(() => HandleExit(value, value.ExitCode ?? 0));
+        if (value.HasExited) Post(() => HandleExit(value, value.ExitCode ?? -1));
         Invalidate();
     }
 

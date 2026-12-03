@@ -488,6 +488,28 @@ public class TerminalWidgetTests
             () => session.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public void AttachingAFaultedSessionReportsFailure() => UiThread.Run(async () =>
+    {
+        using var child = new FakeChild();
+        using var session = new TerminalSession(child.Connection, 38, 8);
+        EventHandler boom = (_, _) => throw new InvalidOperationException("boom");
+        session.Updated += boom;
+        session.Start();
+        child.Write("x");
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => session.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken));
+        session.Updated -= boom;
+        var window = new TerminalWindow(session, "Shell") { Centered = false, Width = 40, Height = 10 };
+        int? code = null;
+        window.Terminal.Exited += (_, c) => code = c;
+        var app = new Application();
+        app.Windows.Add(window);
+        var driver = new UiDriver(app, 60, 20);
+        await RenderedAsync(driver, _ => code is not null);
+        Assert.Equal(-1, code);
+    });
+
     private static (UiDriver Driver, Window Window, Terminal Terminal, FakeChild Child) CreatePlain()
     {
         var child = new FakeChild();
