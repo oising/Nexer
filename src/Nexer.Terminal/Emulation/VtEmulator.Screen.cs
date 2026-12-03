@@ -45,8 +45,9 @@ public sealed partial class VtEmulator
             ReadOnlySpan<TerminalCell> source = Buffer[row].Cells;
             for (int column = 0; column < columns; column++)
             {
-                if (!TryGetSource(source, column, columns, out var cell, out int width)) continue;
-                if (target.GetRow(row)[column].HasCluster && !Matches(target, column, row, cell, width))
+                bool hasSource = TryGetSource(source, column, columns, out var cell, out int width);
+                if (target.GetRow(row)[column].HasCluster &&
+                    (!hasSource || !Matches(target, column, row, cell, width)))
                 {
                     target.Write(column, row, new Rune(' '), 1, cell.Style);
                 }
