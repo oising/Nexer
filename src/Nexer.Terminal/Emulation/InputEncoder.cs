@@ -154,12 +154,12 @@ public static class InputEncoder
             case MouseEncoding.Urxvt:
                 return Ascii($"\e[{code + 32};{x + 1};{y + 1}M");
             case MouseEncoding.Utf8:
-            {
-                if (x + 33 > 2047 || y + 33 > 2047) return Empty;
-                var builder = new StringBuilder("\e[M");
-                builder.Append((char)(code + 32)).Append((char)(x + 33)).Append((char)(y + 33));
-                return Encoding.UTF8.GetBytes(builder.ToString());
-            }
+                {
+                    if (x + 33 > 2047 || y + 33 > 2047) return Empty;
+                    var builder = new StringBuilder("\e[M");
+                    builder.Append((char)(code + 32)).Append((char)(x + 33)).Append((char)(y + 33));
+                    return Encoding.UTF8.GetBytes(builder.ToString());
+                }
             default:
                 if (x + 33 > 255 || y + 33 > 255) return Empty;
                 return [0x1b, (byte)'[', (byte)'M', (byte)(code + 32), (byte)(x + 33), (byte)(y + 33)];

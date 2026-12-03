@@ -34,6 +34,7 @@ public sealed partial class VtEmulator : IVtSink
         this.options = options ?? new VtEmulatorOptions();
         columns = Math.Max(1, columns);
         rows = Math.Max(1, rows);
+        EnsureWithinCellLimit(columns, rows);
         primary = new TerminalBuffer(columns, rows, this.options.ScrollbackLines);
         alternate = new TerminalBuffer(columns, rows, 0);
         Buffer = primary;
@@ -116,6 +117,7 @@ public sealed partial class VtEmulator : IVtSink
         columns = Math.Max(1, columns);
         rows = Math.Max(1, rows);
         if (columns == Columns && rows == Rows) return;
+        EnsureWithinCellLimit(columns, rows);
         BreakCluster();
         int primaryCursor = IsAlternateScreen ? Math.Min(savedPrimary.Row, primary.Rows - 1) : CursorRow;
         int newPrimaryRow = primary.Resize(columns, rows, primaryCursor);
@@ -133,6 +135,12 @@ public sealed partial class VtEmulator : IVtSink
         ScrollTop = 0;
         ScrollBottom = rows - 1;
         Version++;
+    }
+
+    private void EnsureWithinCellLimit(int columns, int rows)
+    {
+        if ((long)columns * rows > options.MaxCells)
+            throw new ArgumentOutOfRangeException(nameof(columns), "Screen exceeds the configured cell limit.");
     }
 
     /// <summary>The visible text of the active screen, rows separated by '\n', trailing spaces trimmed.</summary>
@@ -230,8 +238,10 @@ public sealed partial class VtEmulator : IVtSink
             anchorRow = CursorRow;
         }
 
-        if (width == 2 && anchorColumn == columns - 1) width = 1;
-        var cell = new TerminalCell
+        // A wide glyph that cannot fit in the last column is clipped to a blank (as CellSurface does).
+        bool clipped = width == 2 && anchorColumn == columns - 1;
+        if (clipped) width = 1;
+        var cell = clipped ? TerminalCell.Blank(CurrentStyle) : new TerminalCell
         {
             Rune = text[0],
             Cluster = text.Length > 1 ? RunesToString(text) : null,

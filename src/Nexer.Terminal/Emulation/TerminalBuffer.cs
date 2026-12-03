@@ -68,8 +68,8 @@ public sealed class TerminalLine
         start = Math.Clamp(start, 0, cells.Length);
         int end = Math.Clamp(start + count, start, cells.Length);
         if (start == end) return;
-        FixLeft(start, style);
-        FixRight(end, style);
+        FixLeft(start);
+        FixRight(end);
         Array.Fill(cells, TerminalCell.Blank(style), start, end - start);
     }
 
@@ -84,7 +84,7 @@ public sealed class TerminalLine
     {
         if (column < 0 || column >= cells.Length || count <= 0) return;
         count = Math.Min(count, cells.Length - column);
-        FixLeft(column, style);
+        FixLeft(column);
         Array.Copy(cells, column, cells, column + count, cells.Length - column - count);
         Array.Fill(cells, TerminalCell.Blank(style), column, count);
         if (cells[^1].IsWide) cells[^1] = TerminalCell.Blank(style);
@@ -95,8 +95,8 @@ public sealed class TerminalLine
     {
         if (column < 0 || column >= cells.Length || count <= 0) return;
         count = Math.Min(count, cells.Length - column);
-        FixLeft(column, style);
-        FixRight(column + count, style);
+        FixLeft(column);
+        FixRight(column + count);
         Array.Copy(cells, column + count, cells, column, cells.Length - column - count);
         Array.Fill(cells, TerminalCell.Blank(style), cells.Length - count, count);
     }
@@ -105,9 +105,8 @@ public sealed class TerminalLine
     internal void Write(int column, TerminalCell cell, int width)
     {
         if (column < 0 || column >= cells.Length) return;
-        var blank = TerminalCell.Blank(cell.Style);
-        FixLeft(column, blank.Style);
-        FixRight(column + width, blank.Style);
+        FixLeft(column);
+        FixRight(column + width);
         if (width == 2 && column + 1 < cells.Length)
         {
             cells[column] = cell with { IsWide = true, IsContinuation = false };
@@ -126,22 +125,22 @@ public sealed class TerminalLine
         Wrapped = other.Wrapped;
     }
 
-    // A boundary at `column` must not cut a wide pair: blank the lead whose continuation would be overwritten.
-    private void FixLeft(int column, CellStyle style)
+    // A boundary at `column` must not cut a wide pair: the surviving half becomes a default blank (as CellSurface does).
+    private void FixLeft(int column)
     {
         if (column > 0 && column < cells.Length && cells[column].IsContinuation)
         {
-            cells[column - 1] = TerminalCell.Blank(style);
-            cells[column] = TerminalCell.Blank(style);
+            cells[column - 1] = default;
+            cells[column] = default;
         }
     }
 
-    private void FixRight(int column, CellStyle style)
+    private void FixRight(int column)
     {
         if (column > 0 && column < cells.Length && cells[column].IsContinuation)
         {
-            cells[column] = TerminalCell.Blank(style);
-            if (cells[column - 1].IsWide) cells[column - 1] = TerminalCell.Blank(style);
+            cells[column] = default;
+            if (cells[column - 1].IsWide) cells[column - 1] = default;
         }
     }
 

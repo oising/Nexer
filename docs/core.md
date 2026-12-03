@@ -1,7 +1,7 @@
-# Nexer VT layers: Core, Input, Rendering, Hosting, Emulation
+# Nexer VT layers: Core, Input, Rendering, Hosting, Terminal emulation
 
 Underneath the widget toolkit sit reusable, dependency-free VT layers. Each ships as its own NuGet package and can be
-used without `Nexer.Ui`:
+used without `Nexer.Ui`. The terminal emulator is part of `Nexer.Terminal`, which builds on `Nexer.Ui`:
 
 | Package | Use it for |
 |---------|------------|
@@ -9,29 +9,30 @@ used without `Nexer.Ui`:
 | `Nexer.Input` | Decoding VT input. |
 | `Nexer.Rendering` | Rendering cell surfaces to VT output. |
 | `Nexer.Hosting` | Running in a real console (`ConsoleTerminalHost`). |
-| `Nexer.Emulation` | The headless terminal emulator. |
+| `Nexer.Terminal` | The terminal emulator (`VtEmulator`, usable headless) and the `<Terminal>` control. Replaces the former `Nexer.Emulation`. |
 
 See [backend.md](backend.md) for Input, Rendering and Hosting, `samples\Nexer.Backend.Sample` for a program that uses
 them without the toolkit, and [COMPATIBILITY.md](../COMPATIBILITY.md) for precise emulator support.
 
 ## Headless emulator usage
 
-`Nexer.Emulation` can be used on its own to interpret application output:
+`VtEmulator` (namespace `Nexer.Terminal.Emulation`) can be used on its own to interpret application output:
 
 ```csharp
-using Nexer.Emulation;
+using Nexer.Terminal.Emulation;
 
-var terminal = new Terminal(80, 24);
+var terminal = new VtEmulator(80, 24);
 terminal.Feed("hello \u001b[32mworld\u001b[0m\r\n"u8);
-terminal.CompleteInput(); // Only at EOF, not after each read.
-string text = terminal.Screen.GetText(0, 1);
+terminal.Complete(); // Only at EOF, not after each read.
+string text = terminal.Screen.GetText(0, 1);   // Screen is an IReadOnlyCellSurface
 ```
 
+Set `Respond` to receive query replies. `GetText()`, `Buffer` and scrollback give the emulator's own line model.
 It is not a complete xterm implementation; see [COMPATIBILITY.md](../COMPATIBILITY.md) for precise support.
 
 ## Core and emulation contracts
 
-`CellSurface`, `VtScanner`, and `Terminal` require a single owner; they are not thread-safe.
+`CellSurface`, `VtScanner`, and `VtEmulator` require a single owner; they are not thread-safe.
 Row spans must not be retained across mutations. Surface versions are monotonic,
 and row generations are never consumed/reset by readers. A new renderer must
 establish its own baseline even when every row is still at generation zero.
@@ -39,7 +40,7 @@ This increment tracks whole dirty rows, not minimal intervals.
 
 `Write` accepts one non-control scalar; `WriteCluster` accepts one presegmented
 cluster. Both take width 1 or 2. Low-level surface callers supply width;
-`Terminal` segments/measures automatically. At the right edge, a width-2
+`VtEmulator` segments/measures automatically. At the right edge, a width-2
 write becomes a styled blank. Replacing either half of a wide glyph blanks its
 partner with default style. Geometry is validated against a configurable cell
 limit before allocation. Cells default to a space with default terminal colors.

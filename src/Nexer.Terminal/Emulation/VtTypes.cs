@@ -29,6 +29,14 @@ public sealed record VtEmulatorOptions
     /// <summary>Largest OSC/DCS payload accepted; longer strings are dropped.</summary>
     public int MaxStringBytes { get; init; } = 65536;
 
+    /// <summary>Largest screen (columns × rows) accepted by the constructor and <see cref="VtEmulator.Resize"/>.</summary>
+    public int MaxCells { get; init; } = 1_000_000;
+
+    /// <summary>
+    /// Budget for multi-scalar cluster text retained by <see cref="VtEmulator.Screen"/>; clusters beyond it show U+FFFD.
+    /// </summary>
+    public int MaxClusterBytes { get; init; } = 1_048_576;
+
     /// <summary>Name reported by XTVERSION.</summary>
     public string VersionName { get; init; } = "Nexer.Terminal(1.0)";
 }

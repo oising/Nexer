@@ -138,6 +138,9 @@ namespace (`https://nexer.dev/ui`) once the assembly is referenced.
   `WaitForTextAsync(text, timeout)`, `Completion` (exit code), events `Updated`, `TitleChanged`, `Bell`, `Exited`.
 - Connections: `PtyConnection` (Porta.Pty; sets `TERM=xterm-256color`, `COLORTERM=truecolor`) and
   `StreamConnection` (any stream pair: tests, sockets).
+- `VtEmulator` (`Nexer.Terminal.Emulation`) works headless on its own: `Feed(bytes)`, `Complete()` at EOF,
+  `Screen` (an `IReadOnlyCellSurface` of the visible primary/alternate screen), `GetText()`, `Respond` for replies.
+  It replaced `Nexer.Emulation` and is the oracle for the renderer fidelity tests. See `COMPATIBILITY.md`.
 - Not supported yet: reflow on resize, left/right margins (DECSLRM), sixel/inline images, VT52, 132-column mode.
 
 ```xml

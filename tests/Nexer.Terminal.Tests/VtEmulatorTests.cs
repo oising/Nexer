@@ -321,4 +321,44 @@ public class VtEmulatorTests
         Assert.Equal("中", vt.GetRowText(0));
         Assert.Equal(TerminalColor.Indexed(1), vt.Buffer[0][0].Style.Foreground);
     }
+
+    [Fact]
+    public void ScreenFollowsTheActiveBufferAndOnlyDamagesChangedRows()
+    {
+        var (vt, _) = Create(4, 2);
+        vt.Feed("ab\r\ncd");
+        Assert.Equal("ab", vt.Screen.GetText(0, 0) + vt.Screen.GetText(1, 0));
+        ulong top = vt.Screen.GetRowVersion(0);
+
+        vt.Feed("\e[?1049h\e[2;1HZ");
+        Assert.Equal("Z", vt.Screen.GetText(0, 1));
+        Assert.Equal(" ", vt.Screen.GetText(0, 0));
+
+        vt.Feed("\e[?1049l");
+        Assert.Equal("c", vt.Screen.GetText(0, 1));
+        ulong version = vt.Screen.Version;
+        vt.Feed("\e[1;1H");
+        Assert.Equal(version, vt.Screen.Version);
+        Assert.True(vt.Screen.GetRowVersion(0) > top);
+    }
+
+    [Fact]
+    public void ScreenTracksResize()
+    {
+        var (vt, _) = Create(4, 2);
+        vt.Feed("abcd");
+        vt.Resize(6, 3);
+        Assert.Equal((6, 3), (vt.Screen.Columns, vt.Screen.Rows));
+        Assert.Equal("d", vt.Screen.GetText(3, 0));
+    }
+
+    [Fact]
+    public void CellLimitRejectsOversizedScreens()
+    {
+        var options = new VtEmulatorOptions { MaxCells = 100 };
+        Assert.Throws<ArgumentOutOfRangeException>(() => new VtEmulator(20, 6, options));
+        var vt = new VtEmulator(10, 10, options);
+        Assert.Throws<ArgumentOutOfRangeException>(() => vt.Resize(11, 10));
+        Assert.Equal((10, 10), (vt.Columns, vt.Rows));
+    }
 }

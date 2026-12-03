@@ -4,7 +4,7 @@ Status: proposed architecture and implementation plan; no implementation or
 performance claims. Working name: `VtKit` (package-name availability not checked).
 
 > **Implementation status.** This document is kept as the original design record. It is implemented in
-> this repository under the name **Nexer**: `VtKit.Core` → `Nexer.Core`, `VtKit.Emulation` → `Nexer.Emulation`,
+> this repository under the name **Nexer**: `VtKit.Core` → `Nexer.Core`, `VtKit.Emulation` → `Nexer.Emulation` (since replaced by `VtEmulator` in `Nexer.Terminal`, which adds the alternate buffer, scrollback, replies and input encoding planned here),
 > `VtKit.Input` → `Nexer.Input`, `VtKit.Rendering` → `Nexer.Rendering` (`VtRenderer`), and `VtKit.Hosting` →
 > `Nexer.Hosting` (`ConsoleTerminalHost`). Phases 2B (TUI backend) and 3 (hosting) are implemented and
 covered by automated tests; Unix hosting has not yet been verified on a real Unix terminal. For the current API

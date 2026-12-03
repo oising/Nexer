@@ -1,11 +1,11 @@
 using System.Text;
 using Nexer.Core;
-using Nexer.Emulation;
+using Nexer.Terminal.Emulation;
 using static Nexer.Rendering.Tests.RenderTestHelpers;
 
 namespace Nexer.Rendering.Tests;
 
-/// <summary>Feeds renderer output into the independent Nexer.Emulation terminal and compares screens.</summary>
+/// <summary>Feeds renderer output into the independent Nexer.Terminal emulator and compares screens.</summary>
 public class VtRendererRoundTripTests
 {
     private static readonly string[] Glyphs =
@@ -25,7 +25,7 @@ public class VtRendererRoundTripTests
     {
         var random = new Random(seed);
         var surface = new CellSurface(columns, rows);
-        var terminal = new Terminal(columns, rows);
+        var terminal = new VtEmulator(columns, rows);
         var renderer = new VtRenderer(columns, rows, new RendererOptions { SynchronizedOutput = seed % 2 == 0 });
         for (int frame = 0; frame < 60; frame++)
         {
@@ -48,7 +48,7 @@ public class VtRendererRoundTripTests
     {
         var random = new Random(42);
         var surface = new CellSurface(20, 6);
-        var terminal = new Terminal(20, 6);
+        var terminal = new VtEmulator(20, 6);
         var renderer = new VtRenderer(20, 6);
         Mutate(random, surface, 120);
         Render(renderer, surface, default, terminal);
@@ -72,7 +72,7 @@ public class VtRendererRoundTripTests
     {
         var random = new Random(7);
         var surface = new CellSurface(12, 6);
-        var terminal = new Terminal(12, 6);
+        var terminal = new VtEmulator(12, 6);
         var renderer = new VtRenderer(12, 6);
         for (int i = 0; i < 30; i++)
         {
@@ -86,7 +86,7 @@ public class VtRendererRoundTripTests
     [Fact]
     public void ReplacingTheSurfaceInstanceIsDetected()
     {
-        var terminal = new Terminal(5, 2);
+        var terminal = new VtEmulator(5, 2);
         var renderer = new VtRenderer(5, 2);
         var first = new CellSurface(5, 2);
         WriteText(first, 0, 0, "hello");
@@ -105,7 +105,7 @@ public class VtRendererRoundTripTests
         var surface = new CellSurface(4, 1);
         surface.Write(0, 0, new Rune('x'), style: new CellStyle(TerminalColor.Rgb(10, 200, 30), TerminalColor.Indexed(200)));
         var renderer = new VtRenderer(4, 1, new RendererOptions { Colors = mode });
-        var terminal = new Terminal(4, 1);
+        var terminal = new VtEmulator(4, 1);
         Render(renderer, surface, default, terminal);
         CellStyle style = terminal.Screen.GetRow(0)[0].Style;
         Assert.Equal(TerminalColorKind.Indexed, style.Foreground.Kind);

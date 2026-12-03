@@ -10,7 +10,7 @@
     <ProjectReference Include="..\..\samples\Nexer.Demo\Nexer.Demo.csproj" />
     <ProjectReference Include="..\..\src\Nexer.Ui.Testing\Nexer.Ui.Testing.csproj" />
     <ProjectReference Include="..\..\src\Nexer.Rendering\Nexer.Rendering.csproj" />
-    <ProjectReference Include="..\..\src\Nexer.Emulation\Nexer.Emulation.csproj" />
+    <ProjectReference Include="..\..\src\Nexer.Terminal\Nexer.Terminal.csproj" />
   </ItemGroup>
 
   <ItemGroup>
