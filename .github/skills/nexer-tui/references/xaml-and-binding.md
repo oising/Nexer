@@ -110,6 +110,7 @@ public sealed partial class OrdersViewModel : ObservableObject
     public partial string NewOrder { get; set; } = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Summary))]
     public partial int Quantity { get; set; } = 1;
 
     [ObservableProperty]
