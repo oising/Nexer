@@ -1,78 +1,48 @@
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
-using System.Windows.Input;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace MyApp.Views;
 
-public abstract class ObservableObject : INotifyPropertyChanged
+// View models use CommunityToolkit.Mvvm: its source generators emit plain properties and commands (no reflection),
+// so they are trim/AOT safe and bind like hand-written code.
+public sealed partial class TaskItem(string title) : ObservableObject
 {
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    protected bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value;
-        OnPropertyChanged(name);
-        return true;
-    }
-
-    protected void OnPropertyChanged([CallerMemberName] string? name = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    [ObservableProperty]
+    public partial string Title { get; set; } = title;
 }
 
-public sealed class RelayCommand(Action<object?> execute, Func<object?, bool>? canExecute = null) : ICommand
+public sealed partial class MainViewModel : ObservableObject
 {
-    public event EventHandler? CanExecuteChanged;
-
-    public bool CanExecute(object? parameter) => canExecute?.Invoke(parameter) ?? true;
-
-    public void Execute(object? parameter) => execute(parameter);
-
-    public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
-}
-
-public sealed class TaskItem(string title) : ObservableObject
-{
-    private string title = title;
-
-    public string Title { get => title; set => Set(ref title, value); }
-}
-
-public sealed class MainViewModel : ObservableObject
-{
-    private string newTask = "";
-    private TaskItem? selected;
-
     public MainViewModel()
     {
-        AddCommand = new RelayCommand(_ => Add(), _ => !string.IsNullOrWhiteSpace(NewTask));
-        RemoveCommand = new RelayCommand(p => Tasks.Remove((TaskItem)p!), p => p is TaskItem);
         Tasks.CollectionChanged += (_, _) => OnPropertyChanged(nameof(Summary));
     }
 
     public ObservableCollection<TaskItem> Tasks { get; } = [];
 
-    public string NewTask
-    {
-        get => newTask;
-        set
-        {
-            if (Set(ref newTask, value)) AddCommand.RaiseCanExecuteChanged();
-        }
-    }
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(AddCommand))]
+    public partial string NewTask { get; set; } = "";
 
-    public TaskItem? Selected { get => selected; set => Set(ref selected, value); }
+    [ObservableProperty]
+    public partial TaskItem? Selected { get; set; }
 
     public string Summary => Tasks.Count == 1 ? "1 task" : $"{Tasks.Count} tasks";
 
-    public RelayCommand AddCommand { get; }
-
-    public RelayCommand RemoveCommand { get; }
-
+    // Generates AddCommand (IRelayCommand).
+    [RelayCommand(CanExecute = nameof(CanAdd))]
     private void Add()
     {
         Tasks.Add(new TaskItem(NewTask.Trim()));
         NewTask = "";
     }
+
+    private bool CanAdd() => !string.IsNullOrWhiteSpace(NewTask);
+
+    // Generates RemoveCommand (IRelayCommand<TaskItem?>); bind CommandParameter="{Binding Selected}".
+    [RelayCommand(CanExecute = nameof(CanRemove))]
+    private void Remove(TaskItem? task) => Tasks.Remove(task!);
+
+    private static bool CanRemove(TaskItem? task) => task is not null;
 }

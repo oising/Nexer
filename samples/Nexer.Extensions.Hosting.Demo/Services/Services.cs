@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Hosting;
 
 namespace Nexer.Extensions.Hosting.Demo.Services;
@@ -35,11 +36,10 @@ internal sealed class InMemoryTaskStore : ITaskStore
 }
 
 /// <summary>Live status shared with the UI; updated by <see cref="UptimeService"/> on a background thread.</summary>
-public sealed class SystemStatus : Views.ObservableObject
+public sealed partial class SystemStatus : ObservableObject
 {
-    private string uptime = "0s";
-
-    public string Uptime { get => uptime; set => Set(ref uptime, value); }
+    [ObservableProperty]
+    public partial string Uptime { get; set; } = "0s";
 }
 
 /// <summary>

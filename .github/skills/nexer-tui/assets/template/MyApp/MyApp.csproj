@@ -14,6 +14,8 @@
     <PackageReference Include="Nexer.Xaml" Version="1.0.0-preview.1" />
     <!-- Only for the headless smoke switch in Program.cs. -->
     <PackageReference Include="Nexer.Ui.Testing" Version="1.0.0-preview.1" />
+    <!-- MVVM base classes and source generators ([ObservableProperty], [RelayCommand]); trim/AOT safe. -->
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
 
   <ItemGroup>
