@@ -112,7 +112,8 @@ await app.RunAsync(host);                   // returns when the app exits or inp
   `SplitPane.Split`); everything else is one-way.
 - View models derive from CommunityToolkit.Mvvm's `ObservableObject` with `[ObservableProperty]` partial properties
   and `[RelayCommand]` methods (source-generated, trim/AOT safe; see `references/xaml-and-binding.md`); collections
-  use `ObservableCollection<T>`. Mark computed properties with `[NotifyPropertyChangedFor]`.
+  use `ObservableCollection<T>`. Put `[NotifyPropertyChangedFor(nameof(ComputedProperty))]` on each observable
+  property that the computed property depends on.
 - Lists: `ItemsSource="{Binding People}" DisplayMemberBinding="{Binding Name}" SelectedItem="{Binding Selected}"` -
   the item type is inferred from `ItemsSource`.
 
