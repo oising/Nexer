@@ -16,21 +16,32 @@ The demo (`dotnet run --project samples\Nexer.Demo`, menu **Demo → Data bindin
 
 ## Quick start
 
+Any `INotifyPropertyChanged` view model works. The samples and the app template use
+[CommunityToolkit.Mvvm](https://learn.microsoft.com/dotnet/communitytoolkit/mvvm/): its source generators emit plain
+properties and commands (no reflection, trim/AOT safe), and because XAML is compiled after C#, the generated members
+bind like hand-written ones.
+
 ```csharp
-public sealed class PersonViewModel : INotifyPropertyChanged
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+public sealed partial class PersonViewModel : ObservableObject
 {
-    private string name = "";
-    private int age;
+    [ObservableProperty]
+    public partial string Name { get; set; } = "";
 
-    public event PropertyChangedEventHandler? PropertyChanged;
+    [ObservableProperty]
+    public partial int Age { get; set; }                               // non-numeric input → validation error
 
-    public string Name { get => name; set { name = value; Raise(); } }
-    public int Age { get => age; set { age = value; Raise(); } }      // non-numeric input → validation error
     public ObservableCollection<Person> People { get; } = [];
-    public Person? Selected { get; set; }                              // raise PropertyChanged in real code
-    public ICommand SaveCommand { get; }                               // any ICommand (e.g. a RelayCommand)
 
-    private void Raise([CallerMemberName] string? p = null) => PropertyChanged?.Invoke(this, new(p));
+    [ObservableProperty]
+    public partial Person? Selected { get; set; }
+
+    [RelayCommand(CanExecute = nameof(CanSave))]                         // generates SaveCommand
+    private void Save(Person? person) { /* ... */ }
+
+    private static bool CanSave(Person? person) => person is not null;
 }
 ```
 
@@ -135,7 +146,9 @@ Implemented by `BindingExpression` (`src\Nexer.Ui\Data\BindingExpression.cs`).
   become `ValidationError(ex.Message, ex, expression)`; a later successful update clears it. With
   `ValidatesOnNotifyDataErrors`, a leaf owner implementing `INotifyDataErrorInfo` has `GetErrors(leaf)` mirrored
   (every mode). Errors are read with `Validation.GetErrors/GetHasErrors` and observed with
-  `Validation.AddErrorsChangedHandler`.
+  `Validation.AddErrorsChangedHandler`. With CommunityToolkit.Mvvm, throw from the generated
+  `partial void OnXChanging(T value)` hook: it runs before the value is stored. Avoid `ObservableValidator`, whose
+  DataAnnotations validation uses reflection and is not trim-safe.
 - `ClearBinding`/`Dispose` unsubscribe and leave the property value as it is. Binding the same property again
   replaces the previous expression.
 
@@ -156,7 +169,10 @@ Implemented by `BindingExpression` (`src\Nexer.Ui\Data\BindingExpression.cs`).
   `DisplayMemberBinding` (e.g. renaming a person updates the list).
 - **Commands**: while attached, a control subscribes to `CanExecuteChanged`; its effective enabled state is
   `Enabled && CanExecute(CommandParameter)` (re-queried when `CommandParameter` changes), so a disabled button is
-  drawn disabled and ignores Enter, clicks and its mnemonic.
+  drawn disabled and ignores Enter, clicks and its mnemonic. With CommunityToolkit.Mvvm, use
+  `[NotifyCanExecuteChangedFor(nameof(SaveCommand))]` on the properties `CanExecute` reads. A typed
+  `RelayCommand<T>` throws from `CanExecute` when it gets a non-null parameter that is not a `T`, so bind
+  `CommandParameter` to a property of type `T`.
 - **Validation visuals**: a widget with errors draws with `tfield.error`, `tcheckbox.error`, `tcombobox.error` or
   `tlist.error` (Nexer extensions to the Jexer theme), and the window status bar shows the focused widget's first
   error with `tstatusbar.error`.

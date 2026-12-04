@@ -110,8 +110,10 @@ await app.RunAsync(host);                   // returns when the app exits or inp
 - Two-way by default for user-editable properties (`Field.Text`, `CheckBox.Checked`, `RadioGroup.Selected`,
   `List/ComboBox.SelectedIndex|SelectedItem`, `ComboBox.Text`, `TreeView.SelectedItem`, scroller values,
   `SplitPane.Split`); everything else is one-way.
-- View models implement `INotifyPropertyChanged`; collections use `ObservableCollection<T>`. Raise notifications
-  for computed properties yourself.
+- View models derive from CommunityToolkit.Mvvm's `ObservableObject` with `[ObservableProperty]` partial properties
+  and `[RelayCommand]` methods (source-generated, trim/AOT safe; see `references/xaml-and-binding.md`); collections
+  use `ObservableCollection<T>`. Put `[NotifyPropertyChangedFor(nameof(ComputedProperty))]` on each observable
+  property that the computed property depends on.
 - Lists: `ItemsSource="{Binding People}" DisplayMemberBinding="{Binding Name}" SelectedItem="{Binding Selected}"` -
   the item type is inferred from `ItemsSource`.
 

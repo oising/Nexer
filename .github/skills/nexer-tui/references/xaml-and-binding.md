@@ -93,33 +93,58 @@ Primitive literals: `<x:String>`, `<x:Int32>`, `<x:Boolean>` etc. are available 
 
 ## View-model patterns
 
-```csharp
-public abstract class ObservableObject : INotifyPropertyChanged
-{
-    public event PropertyChangedEventHandler? PropertyChanged;
-    protected bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
-        field = value; OnPropertyChanged(name); return true;
-    }
-    protected void OnPropertyChanged([CallerMemberName] string? name = null) =>
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-}
+Use [CommunityToolkit.Mvvm](https://learn.microsoft.com/dotnet/communitytoolkit/mvvm/)
+(`<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />`). Its source generators emit plain code (no
+reflection), so view models stay trim/AOT safe, and compiled bindings see the generated members because XAML is
+compiled after C#.
 
-public sealed class RelayCommand(Action<object?> execute, Func<object?, bool>? canExecute = null) : ICommand
+```csharp
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+public sealed partial class OrdersViewModel : ObservableObject
 {
-    public event EventHandler? CanExecuteChanged;
-    public bool CanExecute(object? p) => canExecute?.Invoke(p) ?? true;
-    public void Execute(object? p) => execute(p);
-    public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Summary))]           // computed property depends on it
+    [NotifyCanExecuteChangedFor(nameof(AddCommand))]      // re-query AddCommand.CanExecute
+    public partial string NewOrder { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Summary))]
+    public partial int Quantity { get; set; } = 1;
+
+    [ObservableProperty]
+    public partial Order? Selected { get; set; }
+
+    public ObservableCollection<Order> Orders { get; } = [];
+
+    public string Summary => $"{NewOrder} x{Quantity}";
+
+    [RelayCommand(CanExecute = nameof(CanAdd))]           // generates AddCommand (IRelayCommand)
+    private void Add() => Orders.Add(new Order(NewOrder, Quantity));
+    private bool CanAdd() => !string.IsNullOrWhiteSpace(NewOrder);
+
+    [RelayCommand(CanExecute = nameof(CanRemove))]        // generates RemoveCommand (IRelayCommand<Order?>)
+    private void Remove(Order? order) => Orders.Remove(order!);
+    private static bool CanRemove(Order? order) => order is not null;
+
+    partial void OnQuantityChanging(int value)           // runs before the value is stored
+    {
+        if (value < 1) throw new ArgumentOutOfRangeException(nameof(value), "Quantity must be positive.");
+    }
 }
 ```
 
-- Computed properties: raise their notification from the setters they depend on
-  (`if (Set(ref name, value)) OnPropertyChanged(nameof(Summary));`).
-- `CommandParameter` changes re-query `CanExecute`; otherwise call `RaiseCanExecuteChanged()` when state changes.
-  Disabled commands draw the control disabled and block Enter/click/mnemonic.
-- Validation: throw from a setter (shown as an error), or implement `INotifyDataErrorInfo`. Errors tint the control
+- Classes must be `partial`; use `[ObservableProperty]` on `partial` properties (C# 14), not on fields.
+- Computed properties: `[NotifyPropertyChangedFor(nameof(Summary))]` on what they depend on, or call
+  `OnPropertyChanged(nameof(Summary))` (e.g. from `Orders.CollectionChanged`).
+- `CommandParameter` changes re-query `CanExecute`; for other state use `[NotifyCanExecuteChangedFor]` (or
+  `AddCommand.NotifyCanExecuteChanged()`). Disabled commands draw the control disabled and block Enter/click/mnemonic.
+  A typed command (`RelayCommand<T>`) throws when `CanExecute` gets a non-null non-`T`, so bind `CommandParameter`
+  to a `T`-typed property (e.g. `{Binding Selected}`).
+- Validation: throw from a setter or the generated `OnXChanging` hook (shown as an error), or implement
+  `INotifyDataErrorInfo`. Avoid `ObservableValidator` because its DataAnnotations validation is not trim/AOT safe.
+  Errors tint the control
   (`tfield.error` ...) and the focused widget's first error replaces the window status bar text. Read them with
   `Validation.GetHasErrors(widget)` / `Validation.GetErrors(widget)`.
 - `ObservableCollection<T>` Add/Remove/Replace/Move update lists incrementally and keep the selection. `List`/
