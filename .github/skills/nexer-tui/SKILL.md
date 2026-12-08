@@ -19,7 +19,7 @@ with builds, headless tests and a `--smoke` switch, never by launching the app a
      Embedding a shell or CLI in a window: add `Nexer.Terminal` (`<Terminal>`/`TerminalWindow`).
      Generic host + DI: add `Nexer.Extensions.Hosting`, then `builder.AddNexer<MyApplication>().AddStartupWindow<MainWindow>()`
      and `await builder.Build().RunAsync()` (windows/view models get constructor injection; console logging is removed).
-     Version `1.0.0-preview.1`.
+     Version `1.0.0-preview.2`.
    - Inside the Nexer repo: use project references + `<Import Project="...\build\Nexer.Xaml.targets" />` instead -
      copy the shape of `samples\Nexer.Demo\Nexer.Demo.csproj`.
 2. **Author UI** as `Views\FooWindow.xaml` + `Views\FooWindow.xaml.cs` (`public partial class FooWindow : Window`,

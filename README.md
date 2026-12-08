@@ -22,8 +22,8 @@ and bind it to view models with MVVM. It runs in any VT terminal with keyboard a
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Nexer.Ui" Version="1.0.0-preview.1" />
-    <PackageReference Include="Nexer.Xaml" Version="1.0.0-preview.1" />
+    <PackageReference Include="Nexer.Ui" Version="1.0.0-preview.2" />
+    <PackageReference Include="Nexer.Xaml" Version="1.0.0-preview.2" />
   </ItemGroup>
 </Project>
 ```
