@@ -19,8 +19,8 @@ step, the source generator and `Nexer.Xaml.targets`, which NuGet imports automat
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="Nexer.Ui" Version="1.0.0-preview.1" />
-  <PackageReference Include="Nexer.Xaml" Version="1.0.0-preview.1" />
+  <PackageReference Include="Nexer.Ui" Version="1.0.0-preview.2" />
+  <PackageReference Include="Nexer.Xaml" Version="1.0.0-preview.2" />
 </ItemGroup>
 ```
 
