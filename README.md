@@ -100,6 +100,46 @@ app.Windows.Add(new PersonWindow { DataContext = new PersonViewModel() });
 
 See [docs/xaml.md](docs/xaml.md) and [docs/binding.md](docs/binding.md).
 
+## Preview XAML in VS Code
+
+Nexer Preview renders the active XAML document in an interactive VS Code terminal and updates it as you type,
+including unsaved changes.
+
+To build and install the extension from source, initialize the repository submodules as described above, then
+install Node.js, npm and the .NET 10 SDK. From `tools\Nexer.VSCode`, run:
+
+```powershell
+npm install
+npm run package
+```
+
+In VS Code, run **Extensions: Install from VSIX...** from the Command Palette and select the generated
+`tools\Nexer.VSCode\nexer-preview-0.1.0.vsix`. Previewing requires VS Code 1.80 or later as a desktop client,
+a trusted, non-virtual workspace, and the .NET 10 runtime on the extension host's `PATH`. For remote workspaces,
+install the extension and runtime on the remote extension host.
+
+Open a Nexer `.xaml` file and run **Nexer: Preview Active XAML** from the Command Palette. Focus the preview
+terminal to interact with its controls. For example:
+
+```xml
+<Window xmlns="https://nexer.dev/ui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Example.WelcomeWindow"
+        Title="Welcome" Width="42" Height="12" Centered="True">
+  <Label Text="Your name:" X="2" Y="1" />
+  <Field Text="Ada" X="14" Y="1" Width="20" />
+  <CheckBox Text="Remember me" X="2" Y="3" Checked="True" />
+  <Button Text="&amp;Continue" X="14" Y="6" />
+</Window>
+```
+
+![XAML beside its interactive Nexer preview in the VS Code terminal](docs/images/vscode-preview.png)
+
+The preview is best-effort: it does not run application code, bindings, commands, or custom controls.
+Unsupported features are reported in Problems. Invalid edits leave the last successful preview visible;
+successful updates reset control state. See the [extension README](tools/Nexer.VSCode/README.md) for supported
+roots, limitations, and additional commands.
+
 ## Generic host and dependency injection
 
 `Nexer.Extensions.Hosting` runs a Nexer application on the .NET generic host. The application and startup windows

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+host/
+*.vsix
+LICENSE
+LICENSE-Unicode.txt
+THIRD-PARTY-NOTICES.txt
