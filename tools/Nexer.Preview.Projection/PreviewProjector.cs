@@ -697,7 +697,7 @@ public static class PreviewProjector
         if (propertyName == "AnchorLayout.Anchor")
         {
             var parts = value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            var allowed = Set("Left", "Top", "Right", "Bottom");
+            var allowed = new HashSet<string>(["None", "Left", "Top", "Right", "Bottom", "TopLeft", "All"], StringComparer.OrdinalIgnoreCase);
             if (parts.Length == 0 || parts.Any(part => !allowed.Contains(part)) ||
                 parts.Distinct(StringComparer.OrdinalIgnoreCase).Count() != parts.Length)
                 return false;
