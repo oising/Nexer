@@ -372,6 +372,9 @@ public static class PreviewProjector
 
     private static void WriteElement(XElement element, StringBuilder output, ProjectionState state, int depth, bool root = false)
     {
+        if (output.Length >= MaximumSourceLength)
+            return;
+
         if (output.Length > 0 && output[^1] != '\n')
         {
             output.Append('\n');
