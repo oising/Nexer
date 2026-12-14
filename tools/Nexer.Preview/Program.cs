@@ -148,7 +148,7 @@ try
                         protocol.Send(new { type = "diagnostics", version, items = diagnostics });
                     }
 
-                    if (compilations >= maxCompilations && current is not null && !restarting)
+                    if (compilations >= maxCompilations && !restarting)
                     {
                         restarting = true;
                         protocol.Send(new { type = "restart" });
