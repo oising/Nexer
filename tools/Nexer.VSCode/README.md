@@ -45,6 +45,8 @@ Unsaved changes are debounced by 250 ms. Warnings and errors are published to
 the VS Code Problems collection for the active document; diagnostics for stale
 document versions are ignored. Invalid XAML does not clear the last rendered
 preview; a successful render clears error diagnostics while retaining warnings.
+When diagnostics exceed the protocol size limit, the list is truncated with an
+omission notice; omitted errors still mark the update as failed.
 
 ## Helper protocol (NDJSON, UTF-8)
 

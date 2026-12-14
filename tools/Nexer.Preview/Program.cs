@@ -84,7 +84,7 @@ try
                     var text = root.GetProperty("text").GetString() ?? "";
                     if (text.Length > maxDocumentLength)
                     {
-                        protocol.Send(new { type = "diagnostics", version, items = new[] { new PreviewDiagnostic("error", "Document exceeds the preview size limit.", 1, 1) } });
+                        protocol.Diagnostics(version, [new PreviewDiagnostic("error", "Document exceeds the preview size limit.", 1, 1)]);
                         break;
                     }
 
@@ -92,7 +92,7 @@ try
                     var diagnostics = projection.Diagnostics.ToList();
                     if (projection.Xaml is null || diagnostics.Any(d => d.Severity == "error"))
                     {
-                        protocol.Send(new { type = "diagnostics", version, items = diagnostics });
+                        protocol.Diagnostics(version, diagnostics);
                         break;
                     }
 
@@ -128,7 +128,7 @@ try
                             throw;
                         }
 
-                        protocol.Send(new { type = "diagnostics", version, items = diagnostics });
+                        protocol.Diagnostics(version, diagnostics);
                         protocol.Send(new { type = "rendered", version });
                     }
                     catch (NexerXamlCompilationException ex)
@@ -140,12 +140,12 @@ try
                                 d.Severity == NexerXamlSeverity.Error ? "error" : "warning",
                                 $"Preview projection: {d.Code}: {d.Message}", location.Line, location.Column);
                         }));
-                        protocol.Send(new { type = "diagnostics", version, items = diagnostics });
+                        protocol.Diagnostics(version, diagnostics);
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
                         diagnostics.Add(new PreviewDiagnostic("error", $"Preview failed: {ex.Message}", 1, 1));
-                        protocol.Send(new { type = "diagnostics", version, items = diagnostics });
+                        protocol.Diagnostics(version, diagnostics);
                     }
 
                     if (compilations >= maxCompilations && !restarting)

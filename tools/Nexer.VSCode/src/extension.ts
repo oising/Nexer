@@ -321,6 +321,7 @@ export class PreviewPseudoterminal implements vscode.Pseudoterminal {
       case "diagnostics":
         this.setDiagnostics(message);
         if (message.items.some(item => item.severity === "error")) {
+          this.state.markFailed(message.version);
           this.finishReplay(message.version);
         }
         break;

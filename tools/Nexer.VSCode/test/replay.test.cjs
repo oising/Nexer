@@ -122,3 +122,54 @@ test("a replay error does not strand the current snapshot", () => {
   });
   assert.deepEqual(writes[2], { type: "update", ...current });
 });
+
+test("failed snapshots are released even when stale without discarding last good or pending renders", () => {
+  const first = document("file:///good.xaml", "<Window />");
+  const pty = new PreviewPseudoterminal(
+    { extensionPath: "extension" },
+    { appendLine() {}, append() {} },
+    { clear() {}, set() {} },
+    first
+  );
+  const good = pty.state.snapshot;
+  pty.state.recordSent(good);
+  pty.state.markRendered(good.version);
+  const stale = pty.state.update("file:///bad.xaml", "<Window");
+  pty.state.recordSent(stale);
+  const current = pty.state.update("file:///bad.xaml", "<Window ");
+  pty.state.recordSent(current);
+  const child = {};
+  pty.child = child;
+  pty.ready = true;
+  const error = [{ severity: "error", message: "invalid", line: 1, column: 1 }];
+
+  pty.onHelperMessage(child, { type: "diagnostics", version: stale.version, items: error });
+  assert.equal(pty.state.sentSnapshots.has(stale.version), false);
+  assert.equal(pty.state.sentSnapshots.has(current.version), true);
+  assert.deepEqual(pty.state.lastGood, good);
+  pty.onHelperMessage(child, { type: "diagnostics", version: current.version, items: error });
+  assert.equal(pty.state.sentSnapshots.size, 0);
+  assert.deepEqual(pty.state.lastGood, good);
+  assert.deepEqual(pty.state.snapshot, current);
+});
+
+test("warning-only diagnostics retain a snapshot until rendered", () => {
+  const first = document("file:///test.xaml", "<Window />");
+  const pty = new PreviewPseudoterminal(
+    { extensionPath: "extension" },
+    { appendLine() {}, append() {} },
+    { clear() {}, set() {} },
+    first
+  );
+  const snapshot = pty.state.snapshot;
+  pty.state.recordSent(snapshot);
+  const child = {};
+  pty.child = child;
+  pty.ready = true;
+  pty.onHelperMessage(child, {
+    type: "diagnostics", version: snapshot.version,
+    items: [{ severity: "warning", message: "warning", line: 1, column: 1 }]
+  });
+  pty.onHelperMessage(child, { type: "rendered", version: snapshot.version });
+  assert.deepEqual(pty.state.lastGood, snapshot);
+});

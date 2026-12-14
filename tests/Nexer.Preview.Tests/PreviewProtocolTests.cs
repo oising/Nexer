@@ -85,6 +85,43 @@ public class PreviewProtocolTests
         Assert.NotEqual(0, host.ExitCode);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BoundsDiagnosticsAndPreservesOmittedErrors(bool failToRender)
+    {
+        var attributes = string.Concat(Enumerable.Range(0, 199).Select(i => $" A{i:D3}='x'"));
+        var labels = string.Concat(Enumerable.Repeat($"<Label{attributes}/>", 100));
+        var invalidSplit = failToRender ? "<SplitPane><Panel/><Panel/><Panel/></SplitPane>" : "";
+        var source = $"<Window xmlns='https://nexer.dev/ui' Width='40' Height='10'>{labels}{invalidSplit}</Window>";
+        using var host = StartHost();
+        await Send(host, new { type = "hello", protocol = 1 });
+        await ReadUntil(host, m => Type(m) == "ready");
+        await Send(host, new { type = "update", version = 1, uri = "file:///test.xaml", text = source });
+
+        var messages = await ReadUntil(host, m => Type(m) == "diagnostics" && Version(m) == 1);
+        var frame = messages[^1];
+        Assert.True(frame.GetRawText().Length <= 1024 * 1024);
+        var items = frame.GetProperty("items").EnumerateArray().ToArray();
+        var omission = Assert.Single(items, item => item.GetProperty("message").GetString()!.Contains("diagnostics omitted"));
+        Assert.Equal(failToRender ? "error" : "warning", omission.GetProperty("severity").GetString());
+        if (!failToRender)
+            await ReadUntil(host, m => Type(m) == "rendered" && Version(m) == 1);
+
+        await Send(host, new
+        {
+            type = "update",
+            version = 2,
+            uri = "file:///test.xaml",
+            text = "<Window xmlns='https://nexer.dev/ui' Width='20' Height='5' />",
+        });
+        await ReadUntil(host, m => Type(m) == "rendered" && Version(m) == 2);
+        await Send(host, new { type = "shutdown" });
+        await host.WaitForExitAsync(TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        Assert.Equal(0, host.ExitCode);
+    }
+
     [Fact]
     public async Task RequestsRestartAfterBoundedDistinctLoads()
     {

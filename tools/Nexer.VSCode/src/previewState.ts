@@ -24,6 +24,10 @@ export class PreviewState {
     this.sentSnapshots.clear();
   }
 
+  markFailed(version: number): void {
+    this.sentSnapshots.delete(version);
+  }
+
   markRendered(version: number): boolean {
     const snapshot = this.sentSnapshots.get(version);
     if (!snapshot) {
