@@ -24,6 +24,8 @@
     <Project Path="tests/Nexer.Extensions.Hosting.Tests/Nexer.Extensions.Hosting.Tests.csproj" />
     <Project Path="tests/Nexer.Hosting.Tests/Nexer.Hosting.Tests.csproj" />
     <Project Path="tests/Nexer.Input.Tests/Nexer.Input.Tests.csproj" />
+    <Project Path="tests/Nexer.Preview.Projection.Tests/Nexer.Preview.Projection.Tests.csproj" />
+    <Project Path="tests/Nexer.Preview.Tests/Nexer.Preview.Tests.csproj" />
     <Project Path="tests/Nexer.Rendering.Tests/Nexer.Rendering.Tests.csproj" />
     <Project Path="tests/Nexer.Terminal.Tests/Nexer.Terminal.Tests.csproj" />
     <Project Path="tests/Nexer.Ui.Tests/Nexer.Ui.Tests.csproj" />
@@ -31,5 +33,9 @@
     <Project Path="tests/Nexer.Xaml.Fixtures/Nexer.Xaml.Fixtures.csproj" />
     <Project Path="tests/Nexer.Xaml.TestApp/Nexer.Xaml.TestApp.csproj" />
     <Project Path="tests/Nexer.Xaml.Tests/Nexer.Xaml.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Nexer.Preview.Projection/Nexer.Preview.Projection.csproj" />
+    <Project Path="tools/Nexer.Preview/Nexer.Preview.csproj" />
   </Folder>
 </Solution>

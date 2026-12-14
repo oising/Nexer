@@ -1,0 +1,73 @@
+{
+  "name": "nexer-preview",
+  "displayName": "Nexer Preview",
+  "description": "Preview active Nexer XAML in an integrated terminal.",
+  "version": "0.1.0",
+  "publisher": "oising",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/oising/Nexer.git"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onCommand:nexer.preview",
+    "onCommand:nexer.restartPreview",
+    "onCommand:nexer.stopPreview"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "Nexer Preview requires a desktop extension host and local workspace file access."
+    },
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Previewing XAML executes the bundled Nexer preview host."
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "nexer.preview",
+        "title": "Nexer: Preview Active XAML"
+      },
+      {
+        "command": "nexer.restartPreview",
+        "title": "Nexer: Restart Preview"
+      },
+      {
+        "command": "nexer.stopPreview",
+        "title": "Nexer: Stop Preview"
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "test": "npm run compile && node --test test/*.test.cjs",
+    "build": "npm run compile && node scripts/publish-host.cjs",
+    "package": "npm test && npm run build && vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/vscode": "^1.80.0",
+    "@vscode/vsce": "^3.2.0",
+    "typescript": "^5.8.3"
+  },
+  "files": [
+    "dist/**",
+    "host/**",
+    "README.md",
+    "LICENSE",
+    "LICENSE-Unicode.txt",
+    "THIRD-PARTY-NOTICES.txt"
+  ]
+}
