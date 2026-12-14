@@ -183,6 +183,11 @@ public static class PreviewProjector
 
         var output = new StringBuilder();
         WriteElement(projectedRoot, output, state, 0, true);
+        if (output.Length >= MaximumSourceLength)
+        {
+            AddDiagnostic(diagnostics, "error", "Projected XAML exceeds the preview size limit.", root);
+            return new ProjectionResult(null, diagnostics, state.SourceLineMap);
+        }
         output.Append('\n');
         return new ProjectionResult(output.ToString(), diagnostics, state.SourceLineMap);
     }
