@@ -125,7 +125,8 @@ export class PreviewPseudoterminal implements vscode.Pseudoterminal {
       this.child = undefined;
       if (this.ready && child.stdin.writable) {
         child.stdin.end(encodeMessage({ type: "shutdown" }));
-        this.shutdownTimer = setTimeout(() => child.kill(), 1000);
+        const shutdownTimer = setTimeout(() => child.kill(), 1000);
+        child.once("close", () => clearTimeout(shutdownTimer));
       } else {
         child.kill();
       }
