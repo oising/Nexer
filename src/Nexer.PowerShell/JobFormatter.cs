@@ -20,11 +20,11 @@ internal sealed class JobFormatter : IDisposable
     private readonly int width;
     private volatile bool disposed;
 
-    // Formatter thread only. The formatters hold back the first objects of a table until the next one arrives, which
+    // Formatter thread only. The formatters hold back the first objects of a table until a later one arrives, which
     // in a live view looks like missing output. After a pause the held objects are therefore shown through a throwaway
     // pipeline; when the real one lets go, the lines already shown are skipped so the table simply continues.
     private SteppablePipeline? pipeline;
-    private bool pipelineStarted;
+    private bool tableStarted;
     private readonly List<object?> held = [];
     private readonly List<string> released = [];
     private List<string>? preview;
@@ -61,7 +61,7 @@ internal sealed class JobFormatter : IDisposable
             Runspace.DefaultRunspace = runspace;
             while (!disposed && !queue.IsCompleted)
             {
-                bool canPreview = held.Count > 0 && preview is null;
+                bool canPreview = held.Count > previewed;
                 if (!queue.TryTake(out var entry, canPreview ? PreviewDelay : Timeout.InfiniteTimeSpan))
                 {
                     if (canPreview && !queue.IsCompleted) Preview();
@@ -101,9 +101,23 @@ internal sealed class JobFormatter : IDisposable
         try
         {
             pipeline ??= CreatePipeline();
-            // Once a table has started, later rows are not held back.
-            if (!pipelineStarted) held.Add(value);
-            Release(pipeline.Process(value));
+            AddLines(released, pipeline.Process(value));
+            bool isText = value is null or string or PSObject { BaseObject: string };
+            // Once a table or list has started, nothing is held back any more.
+            if (!tableStarted && !(isText && held.Count == 0))
+            {
+                if (released.TrueForAll(string.IsNullOrWhiteSpace))
+                {
+                    // At most the blank line above the table has come out.
+                    held.Add(value);
+                    return;
+                }
+
+                // Numbers and the like are written as plain text, without that line, and a table can still follow.
+                tableStarted = held.Count > 0 || string.IsNullOrWhiteSpace(released[0]);
+            }
+
+            Release();
         }
         catch (Exception e) when (e is RuntimeException or InvalidOperationException)
         {
@@ -140,7 +154,8 @@ internal sealed class JobFormatter : IDisposable
         if (pipeline is null) return;
         try
         {
-            Release(pipeline.End(), ending: true);
+            AddLines(released, pipeline.End());
+            Release();
         }
         catch (Exception e) when (e is RuntimeException or InvalidOperationException)
         {
@@ -154,32 +169,32 @@ internal sealed class JobFormatter : IDisposable
     {
         pipeline?.Dispose();
         pipeline = null;
-        pipelineStarted = false;
+        tableStarted = false;
         held.Clear();
         released.Clear();
         preview = null;
         previewed = 0;
     }
 
-    private void Release(Array output, bool ending = false)
+    // Writes what the formatters let go of, except for what the preview has already shown.
+    private void Release()
     {
-        AddLines(released, output);
-        // The blank line above a table comes out at once, while its rows are still held.
-        if (released.TrueForAll(string.IsNullOrWhiteSpace) && !pipelineStarted && !ending) return;
-        string[] lines = [.. released];
+        foreach (string line in released.Skip(ShownOf(released))) Emit($"{line}{Reset}\n");
         released.Clear();
-        int shown = ShownOf(lines);
-        pipelineStarted = true;
         held.Clear();
         preview = null;
         previewed = 0;
-        foreach (string line in lines.Skip(shown)) Emit($"{line}{Reset}\n");
     }
 
     // How many of these lines the preview has already shown. If the layout changed after all (say, wider columns), none:
-    // show the table again rather than half of it.
-    private int ShownOf(IReadOnlyCollection<string> lines) =>
-        preview is not null && lines.Take(preview.Count).SequenceEqual(preview) ? preview.Count : 0;
+    // show the table again rather than half of it. The number of blank lines above depends on what came before.
+    private int ShownOf(List<string> lines)
+    {
+        if (preview is null || preview.Count == 0) return 0;
+        string[] seen = [.. preview.SkipWhile(string.IsNullOrWhiteSpace)];
+        int above = lines.TakeWhile(string.IsNullOrWhiteSpace).Count();
+        return lines.Skip(above).Take(seen.Length).SequenceEqual(seen) ? above + seen.Length : 0;
+    }
 
     private static void AddLines(List<string> lines, Array output)
     {
