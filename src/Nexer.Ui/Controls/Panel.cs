@@ -29,11 +29,14 @@ public enum PanelTitlePosition
 /// offset them). A panel whose only child is a <see cref="Panel"/> or <see cref="SplitPane"/> resizes that child
 /// with itself; a panel that is the only child of a window fills the window.
 /// </summary>
-public class Panel : Widget, IFillsWindow
+public class Panel : Widget
 {
     private string? title;
     private PanelTitlePosition titlePosition = PanelTitlePosition.TopLeft;
     private BorderStyle borderStyle = BorderStyle.None;
+
+    /// <inheritdoc/>
+    protected internal override bool FillsWindow => true;
 
     /// <summary>Title text (trimmed), drawn on the border; null or empty for none.</summary>
     public string? Title

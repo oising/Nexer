@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A PowerShell module: the build output directory is importable (Import-Module <output>/Nexer.PowerShell.psd1). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Description>PowerShell module that shows background jobs and their live output in a Nexer full-screen viewer.</Description>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <!-- System.Management.Automation's own dependencies come with the user's pwsh and are not shipped here.
+         The dependencies of the Nexer projects are audited in those projects. -->
+    <NuGetAuditMode>direct</NuGetAuditMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Nexer.Ui\Nexer.Ui.csproj" />
+    <ProjectReference Include="..\..\src\Nexer.Terminal\Nexer.Terminal.csproj" />
+    <ProjectReference Include="..\..\src\Nexer.Xaml.Build\Nexer.Xaml.Build.csproj" ReferenceOutputAssembly="false" OutputItemType="NexerXamlBuildTool" Private="false" />
+    <ProjectReference Include="..\..\src\Nexer.Xaml.Generators\Nexer.Xaml.Generators.csproj" ReferenceOutputAssembly="false" OutputItemType="Analyzer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Provided by pwsh at run time. Keep at the oldest supported version: a module built against a newer
+         System.Management.Automation does not load in an older pwsh. -->
+    <PackageReference Include="System.Management.Automation" Version="7.6.0" ExcludeAssets="runtime;native" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Nexer.PowerShell.psd1;Nexer.PowerShell.psm1" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nexer.PowerShell.Tests" />
+  </ItemGroup>
+
+  <Import Project="..\..\build\Nexer.Xaml.targets" />
+</Project>

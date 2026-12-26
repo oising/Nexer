@@ -1,0 +1,14 @@
+<Window xmlns="https://nexer.dev/ui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Nexer.PowerShell"
+        x:Class="Nexer.PowerShell.JobOutputWindow"
+        Title="Output">
+  <Window.StatusBar>
+    <StatusBar>
+      <StatusKey Key="Esc" Text="Close" Click="OnClose" />
+      <StatusKey Key="S" Text="Stop" Click="OnStop" />
+    </StatusBar>
+  </Window.StatusBar>
+
+  <local:JobOutputView x:Name="View" />
+</Window>

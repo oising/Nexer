@@ -21,6 +21,11 @@ internal sealed class FakePlatform : ITerminalPlatform
 
     public volatile bool FailWrites;
 
+    private volatile bool reading;
+
+    /// <summary>True if input was still being read when the terminal was handed back.</summary>
+    public bool RestoredWhileReading { get; private set; }
+
     public TerminalSize Size { get; set; }
 
     public int FrameWrites { get; private set; }
@@ -35,7 +40,11 @@ internal sealed class FakePlatform : ITerminalPlatform
 
     public void Enter() => Add("enter");
 
-    public void Restore() => Add("restore");
+    public void Restore()
+    {
+        RestoredWhileReading |= reading;
+        Add("restore");
+    }
 
     public TerminalSize GetSize() => Size;
 
@@ -53,10 +62,18 @@ internal sealed class FakePlatform : ITerminalPlatform
 
     public int Read(Span<byte> buffer, TimeSpan timeout)
     {
-        if (!input.TryTake(out byte[]? bytes, timeout)) return 0;
-        if (bytes.Length == 0) return -1;
-        bytes.CopyTo(buffer);
-        return bytes.Length;
+        reading = true;
+        try
+        {
+            if (!input.TryTake(out byte[]? bytes, timeout)) return 0;
+            if (bytes.Length == 0) return -1;
+            bytes.CopyTo(buffer);
+            return bytes.Length;
+        }
+        finally
+        {
+            reading = false;
+        }
     }
 
     public void Type(string text) => input.Add(Encoding.UTF8.GetBytes(text));

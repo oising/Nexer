@@ -58,6 +58,7 @@ agent's area, write it up in your final report; the coordinator brokers it.
 | `src\Nexer.Hosting` | `ConsoleTerminalHost`: raw mode, alternate screen, input/resize pumps, restore on exit. |
 | `src\Nexer.Ui` | The widget toolkit (port of Jexer): `Application`, `Window`, controls, menus, dialogs, layouts, XAML runtime types (`Nexer.Ui.Markup`), compiled data binding (`Nexer.Ui.Data`). |
 | `src\Nexer.Ui.Testing` | `HeadlessHost` / `UiDriver`: run an application without a terminal, script input, inspect frames, export SVG screenshots. |
+| `src\Nexer.PowerShell` | PowerShell module: `Show-NexerJob`, a live viewer for background jobs. See [powershell.md](powershell.md). |
 | `src\Nexer.Extensions.Hosting` | Generic host / DI integration: `AddNexer<TApp>()`, DI-built startup windows, a hosted service that ties the application and host lifetimes together. |
 | `src\Nexer.Xaml.Compiler` | XamlX-based compiler for the `https://nexer.dev/ui` namespace. |
 | `src\Nexer.Xaml.Build` + `build\Nexer.Xaml.targets` | Build step that compiles `.xaml` into the app assembly (Cecil). |

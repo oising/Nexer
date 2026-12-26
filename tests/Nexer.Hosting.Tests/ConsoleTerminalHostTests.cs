@@ -53,6 +53,18 @@ public class ConsoleTerminalHostTests
     }
 
     [Fact]
+    public async Task DisposeStopsReadingBeforeHandingTheTerminalBack()
+    {
+        // Otherwise the read loop takes (and drops) what is typed next, which belongs to the shell.
+        var platform = new FakePlatform();
+        var host = ConsoleTerminalHost.Start(platform, new ConsoleTerminalHostOptions(), processHandlers: false);
+        await Task.Delay(30, TestContext.Current.CancellationToken);
+        await host.DisposeAsync();
+        Assert.Contains("restore", platform.Log);
+        Assert.False(platform.RestoredWhileReading);
+    }
+
+    [Fact]
     public async Task DisposeRestoresExactlyOnceAndCompletesInput()
     {
         var platform = new FakePlatform();

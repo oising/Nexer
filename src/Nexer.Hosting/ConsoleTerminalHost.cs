@@ -148,8 +148,10 @@ public sealed class ConsoleTerminalHost : ITerminalHost
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         stop.Cancel();
         await WaitQuietly(frameLoop).ConfigureAwait(false);
-        Restore();
+        // Before restoring: once the terminal is handed back, what is typed belongs to whoever reads it next (such as
+        // the shell this application was started from), and a read still in progress would take it.
         await WaitQuietly(readLoop).ConfigureAwait(false);
+        Restore();
         input.Writer.TryComplete();
         foreach (PosixSignalRegistration registration in signals) registration.Dispose();
         if (processHandlers)

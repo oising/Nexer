@@ -11,7 +11,7 @@ namespace Nexer.Ui.Controls;
 /// panes. The divider sits at column/row <see cref="Split"/>; until it is set, the split is centred. Drag the divider
 /// with the left mouse button. A split pane that is the only child of a window fills the window.
 /// </summary>
-public class SplitPane : Widget, IFillsWindow
+public class SplitPane : Widget
 {
     private bool vertical = true;
     private int split;
@@ -21,6 +21,9 @@ public class SplitPane : Widget, IFillsWindow
     private Widget? second;
     private bool inSplitMove;
     private (int X, int Y)? mouse;
+
+    /// <inheritdoc/>
+    protected internal override bool FillsWindow => true;
 
     /// <summary>True (default) for a vertical divider (left/right panes); false for a horizontal one.</summary>
     public bool Vertical

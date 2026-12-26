@@ -438,7 +438,7 @@ public class Window : Widget
     }
 
     /// <summary>
-    /// The Panel/SplitPane that is the window's only content child (border scrollers of a
+    /// The window's only content child, if it <see cref="Widget.FillsWindow"/> (border scrollers of a
     /// <see cref="Controls.ScrollableWindow"/> do not count), or null.
     /// </summary>
     private Widget? FillingChild
@@ -453,7 +453,7 @@ public class Window : Widget
                 found = child;
             }
 
-            return found is IFillsWindow ? found : null;
+            return found is { FillsWindow: true } ? found : null;
         }
     }
 
@@ -469,7 +469,7 @@ public class Window : Widget
     protected override void OnChildAdded(Widget child)
     {
         ArgumentNullException.ThrowIfNull(child);
-        // A Panel/SplitPane added without a size fills the client area (Jexer code sizes them explicitly).
+        // A filling widget added without a size fills the client area (Jexer code sizes them explicitly).
         if (child == FillingChild && child.Width == 0 && child.Height == 0) ResizeFillingChild();
         base.OnChildAdded(child);
     }
@@ -842,9 +842,4 @@ public class Window : Widget
 
     /// <inheritdoc/>
     public override string ToString() => $"{GetType().Name} '{Title}' ({X},{Y} {Width}x{Height})";
-}
-
-/// <summary>Marker for widgets that fill their window's client area when they are its only child (Panel, SplitPane).</summary>
-internal interface IFillsWindow
-{
 }
