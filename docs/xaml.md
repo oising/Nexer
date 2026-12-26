@@ -304,7 +304,7 @@ type systems and has no dependency on concrete controls). The compiler relies on
   `UsableDuringInitializationAttribute`, `WhitespaceSignificantCollectionAttribute`,
   `TrimSurroundingWhitespaceAttribute`, `IRootObjectProvider`, `IProvideValueTarget`, `IUriContext`,
   `IParentStackProvider`, `IXmlNamespaceInfoProvider`/`XmlNamespaceInfo`, `IAddChild`, `IAddChild<T>`,
-  `IResourceProvider`, plus the runtime helpers `NameScope` and `XamlComponent` (this branch).
+  `IResourceProvider`, plus the runtime helpers `NameScope` and `XamlComponent`.
 - Element types need a public parameterless constructor (value types cannot be elements).
 - `Name`: a public settable `string` property receives `x:Name`.
 - Value types listed under *Value conversion* are matched by simple name in a namespace starting with `Nexer`; a
@@ -334,8 +334,7 @@ type systems and has no dependency on concrete controls). The compiler relies on
   multi-argument indexers in paths). No styles/templates beyond `[DeferredContent]` factories, or `x:Arguments`/`x:TypeArguments`
   constructors beyond what XamlX provides; no `x:Code`.
 - Event handlers in documents *without* `x:Class` must be public (they are emitted into a helper type).
-- The rewritten assembly is not re-signed (strong naming unsupported); no NuGet packaging yet (in-repo project
-  references only).
+- The rewritten assembly is not re-signed (strong naming unsupported).
 - The SRE loader keeps compiled documents (dynamic assemblies) alive for the process lifetime (non-collectible).
 - Hot reload is not wired up; use `XamlComponent.Fallback` + `XamlLoader` to experiment.
 
