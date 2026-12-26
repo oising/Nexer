@@ -24,17 +24,25 @@ public class RealShellTests
         using var session = await TerminalSession.StartAsync(new PtyStartInfo
         {
             Command = "pwsh",
-            // Keeps the user's own command history out of the test, and the test out of their history.
-            Arguments = ["-NoLogo", "-NoProfile", "-NoExit", "-Command", "Set-PSReadLineOption -HistorySaveStyle SaveNothing -PredictionSource None"],
+            // Keeps the user's own command history out of the test, and the test out of their history. The prompts are
+            // numbered (by history, where this command is 1) so the test can wait for each: what is typed before the
+            // shell reads again can get lost.
+            Arguments =
+            [
+                "-NoLogo", "-NoProfile", "-NoExit", "-Command",
+                "Set-PSReadLineOption -HistorySaveStyle SaveNothing -PredictionSource None; function prompt { 'PS#' + (Get-History -Count 1).Id + '> ' }",
+            ],
             Columns = 120,
             Rows = 30,
         }, cancellationToken: cancellation);
-        await session.WaitForTextAsync("PS ", Timeout, cancellation);
+        await session.WaitForTextAsync("PS#1>", Timeout, cancellation);
 
         session.Send($"Import-Module '{Path.GetFullPath(manifest)}'; Set-NexerJobKeyHandler -Chord Ctrl+t; 'rea' + 'dy'\r");
-        await session.WaitForTextAsync("ready", Timeout, cancellation);
+        await session.WaitForTextAsync("PS#2>", Timeout, cancellation);
+        Assert.Contains("ready", session.GetText());
         session.Send("$job = Start-ThreadJob -Name ticker { 1..600 | % { \"tick$_\"; Start-Sleep -Milliseconds 100 } }; 'star' + 'ted'\r");
-        await session.WaitForTextAsync("started", Timeout, cancellation);
+        await session.WaitForTextAsync("PS#3>", Timeout, cancellation);
+        Assert.Contains("started", session.GetText());
 
         // Twice, with a half-typed line that has to survive.
         session.Send("'kept' + ");
@@ -53,10 +61,12 @@ public class RealShellTests
         }
 
         session.Send("'line'\r");
-        await session.WaitForTextAsync("keptline", Timeout, cancellation);
+        await session.WaitForTextAsync("PS#4>", Timeout, cancellation);
+        Assert.Contains("keptline", session.GetText());
         // The job kept running and its output was not consumed.
-        session.Send("(Receive-Job $job)[0] + '-' + $job.State\r");
-        await session.WaitForTextAsync("tick1-Running", Timeout, cancellation);
+        session.Send("@(Receive-Job $job)[0] + '-' + $job.State\r");
+        await session.WaitForTextAsync("PS#5>", Timeout, cancellation);
+        Assert.Contains("tick1-Running", session.GetText());
         session.Send("exit 7\r");
         Assert.Equal(7, await session.Completion.WaitAsync(Timeout, cancellation));
     }
