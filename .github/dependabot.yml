@@ -9,6 +9,9 @@ updates:
         patterns:
           - "xunit*"
           - "Microsoft.NET.Test.Sdk"
+    ignore:
+      # Nexer.PowerShell builds against the oldest PowerShell it supports; a newer version would not load there.
+      - dependency-name: "System.Management.Automation"
 
   - package-ecosystem: github-actions
     directory: /

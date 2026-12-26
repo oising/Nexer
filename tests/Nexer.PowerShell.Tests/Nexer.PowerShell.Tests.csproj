@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Nexer.PowerShell\Nexer.PowerShell.csproj" />
+    <ProjectReference Include="..\..\src\Nexer.Terminal\Nexer.Terminal.csproj" />
+    <ProjectReference Include="..\..\src\Nexer.Ui.Testing\Nexer.Ui.Testing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The PowerShell engine and its formatters, to run them inside the test process. -->
+    <PackageReference Include="Microsoft.PowerShell.SDK" Version="7.6.11" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit.v3.mtp-off" Version="4.0.4" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <!-- Where the real-pwsh test imports the module from: its own output, without the SDK this project brings along. -->
+  <ItemGroup>
+    <AssemblyMetadata Include="ModuleDirectory" Value="$(MSBuildThisFileDirectory)..\..\src\Nexer.PowerShell\bin\$(Configuration)\net10.0" />
+  </ItemGroup>
+</Project>
