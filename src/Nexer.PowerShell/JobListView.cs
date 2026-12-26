@@ -14,6 +14,8 @@ internal sealed record JobRow(JobLog Log, bool IsChild)
 /// <summary>The list of jobs with their state and error/warning counts.</summary>
 internal sealed class JobListView : Widget
 {
+    private const int MinNameWidth = 4;
+
     private IReadOnlyList<JobRow> rows = [];
     private int selected, top;
 
@@ -105,11 +107,17 @@ internal sealed class JobListView : Widget
             context.PutChar(x, y, glyph, Accent(accent));
             // A child of a remote job is best known by its computer.
             string name = row.IsChild && !string.IsNullOrEmpty(row.Job.Location) ? row.Job.Location : row.Job.Name;
+            List<(string Text, byte Color)> details = [(text, accent)];
+            if (row.Log.Count(JobStream.Error) is > 0 and var errors) details.Add(($"{errors} err", 9));
+            if (row.Log.Count(JobStream.Warning) is > 0 and var warnings) details.Add(($"{warnings} warn", 11));
+
             x += 2;
-            x += context.PutString(x, y, $"{row.Job.Id} {name}", style) + 1;
-            x += context.PutString(x, y, text, Accent(accent)) + 1;
-            if (row.Log.Count(JobStream.Error) is > 0 and var errors) x += context.PutString(x, y, $"{errors} err", Accent(9)) + 1;
-            if (row.Log.Count(JobStream.Warning) is > 0 and var warnings) context.PutString(x, y, $"{warnings} warn", Accent(11));
+            x += context.PutString(x, y, $"{row.Job.Id} ", style);
+            // A long name gives way to the state and counts, but stays recognizable.
+            int room = Math.Max(MinNameWidth, Width - x - details.Sum(d => TextMetrics.Width(d.Text) + 1));
+            if (TextMetrics.Width(name) > room) name = TextMetrics.Truncate(name, room - 1) + "…";
+            x += context.PutString(x, y, name, style) + 1;
+            foreach (var (detail, color) in details) x += context.PutString(x, y, detail, Accent(color)) + 1;
         }
     }
 

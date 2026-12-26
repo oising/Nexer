@@ -5,11 +5,21 @@ using Nexer.Ui.Testing;
 
 namespace Nexer.PowerShell.Tests;
 
-public class JobViewerTests
+public sealed class JobViewerTests : IDisposable
 {
-    private static UiDriver Start(params Job[] jobs) => Start(new FakeJobSource(jobs));
+    private readonly List<JobViewer> viewers = [];
 
-    private static UiDriver Start(FakeJobSource source) => new(new JobViewer(source), 110, 24);
+    // Ends the formatter threads.
+    public void Dispose() => viewers.ForEach(v => v.Dispose());
+
+    private UiDriver Start(params Job[] jobs) => Start(new FakeJobSource(jobs));
+
+    private UiDriver Start(FakeJobSource source)
+    {
+        var viewer = new JobViewer(source);
+        viewers.Add(viewer);
+        return new UiDriver(viewer, 110, 24);
+    }
 
     // The clock is manual but formatting runs on a real thread, so tick until the screen gets there.
     private static void WaitFor(UiDriver driver, Func<string, bool> condition)
@@ -231,6 +241,18 @@ public class JobViewerTests
         Assert.True(driver.Application.IsRunning);
         driver.Key(Key.Escape);
         Assert.False(driver.Application.IsRunning);
+    }
+
+    [Fact]
+    public void ALongNameLeavesRoomForTheStateAndCounts()
+    {
+        var job = new FakeJob("a-job-with-quite-a-long-descriptive-name");
+        for (int i = 0; i < 12; i++) job.Warning.Add(new WarningRecord("w"));
+        job.Error.Add(new ErrorRecord(new InvalidOperationException("e"), "id", ErrorCategory.NotSpecified, null));
+        job.Finish();
+        string row = Start(job).Row(1);
+        Assert.Contains("a-j", row);
+        Assert.Contains("… Completed 1 err 12 warn", row);
     }
 
     [Fact]
