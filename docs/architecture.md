@@ -67,6 +67,9 @@ agent's area, write it up in your final report; the coordinator brokers it.
 | `samples\Nexer.Demo` | XAML port of Jexer's demo application. |
 | `samples\Nexer.Extensions.Hosting.Demo` | Small app on the .NET generic host: DI-built application/windows/view models, a `BackgroundService` updating the UI. |
 | `samples\Nexer.Backend.Sample` | Low-level host/input/renderer sample without the widget toolkit. |
+| `tools\Nexer.Preview.Projection` | Projects a XAML document onto the restricted subset the preview can render safely, reporting what it leaves out. |
+| `tools\Nexer.Preview` | Preview helper process: loads projected XAML with `Nexer.Xaml.Loader`, renders it and talks NDJSON over stdin/stdout. |
+| `tools\Nexer.VSCode` | VS Code extension (TypeScript) that hosts the preview helper in an integrated terminal. See its [README](../tools/Nexer.VSCode/README.md). |
 | `tests\*` | xUnit tests per project, plus `Nexer.Ui.Xaml.Tests` (XAML against real controls) and `Nexer.Demo.Tests` (end-to-end). |
 
 ## Contracts (frozen; coordinator-owned)
