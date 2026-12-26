@@ -127,7 +127,7 @@ bindable; mark user-edited properties `[Nexer.Ui.Data.BindsTwoWayByDefault]`).
 - Hooks (override as `protected override`): `Draw`, `AfterDrawChildren`, `OnKeypress`, `OnMouseDown`, `OnMouseUp`,
   `OnMouseDoubleClick`, `OnMouseMotion`, `OnPaste`, `OnCommand`, `OnIdle`, `OnSizeChanged`, `OnAttachedToTree`,
   `OnDetachedFromTree`, `OnInitialized`, `CapturesKey` (focused widget takes the key ahead of accelerators and
-  window shortcuts); windows also `OnAddedToApplication`, `OnClosing` (return false to cancel),
+  window shortcuts), `FillsWindow` (return true to fill the window when its only child); windows also `OnAddedToApplication`, `OnClosing` (return false to cancel),
   `OnClosed`, `OnActivated`, `OnDeactivated`, `OnScreenResized`, `IsShortcutKey`.
 - `DrawContext`: `PutChar`, `PutString` (returns columns used; width-aware for CJK/emoji), `HLine`, `VLine`, `Fill`,
   `Clear`, `DrawBox`, `DrawBoxShadow`, `PutAttr`, `PutForeground*` (keep existing background). Drawing is clipped to

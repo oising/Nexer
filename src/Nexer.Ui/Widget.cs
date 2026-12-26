@@ -555,6 +555,13 @@ public class Widget : ISupportInitialize, IResourceProvider, INotifyPropertyChan
     /// </summary>
     protected internal virtual bool CapturesKey(KeyEvent key) => false;
 
+    /// <summary>
+    /// Whether the widget fills its window's client area, following the window's size, when it is the window's only
+    /// child (the border scrollers of a <see cref="Controls.ScrollableWindow"/> do not count). Default false; true for
+    /// <see cref="Controls.Panel"/> and <see cref="Controls.SplitPane"/>.
+    /// </summary>
+    protected internal virtual bool FillsWindow => false;
+
     /// <summary>True while this widget or an ancestor is between BeginInit and EndInit.</summary>
     public bool IsLayoutSuspended => initDepth > 0 || (Parent?.IsLayoutSuspended ?? false);
 

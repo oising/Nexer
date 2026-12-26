@@ -78,7 +78,8 @@ All types are in XML namespace `https://nexer.dev/ui`.
 - `SplitPane` — `Vertical` (default true), `Split`, `Left`/`Right` (= `Top`/`Bottom`), `FocusFollowsMouse`;
   content = up to two panes. The divider is dragged with the mouse; nested split panes draw ┤ ├ ┬ ┴ ┼ junctions.
   A Panel/SplitPane that is a window's only child fills the client area (also when added unsized); the border
-  scrollers of a `ScrollableWindow` do not count as children for this rule.
+  scrollers of a `ScrollableWindow` do not count as children for this rule. Custom widgets opt in by overriding
+  `Widget.FillsWindow`.
 - `List` — `[Content] Items` (strings; `ReplaceAll`) or `ItemsSource` + `DisplayMemberBinding`, `SelectedIndex`,
   `SelectedItem` (`object?`: the string, or the source item), `SelectedText`, events `SelectionChanged`,
   `ItemActivated` (Enter/double-click), `ItemClicked`.

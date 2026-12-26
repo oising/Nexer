@@ -61,6 +61,44 @@ public class ScrollingTests
         Assert.Equal("─ Hi ┘", d.Row(7, 13, 6));
     }
 
+    private sealed class FillingWidget : Widget
+    {
+        protected override bool FillsWindow => true;
+    }
+
+    [Fact]
+    public void CustomWidgetCanFillAndFollowItsWindow()
+    {
+        var widget = new FillingWidget();
+        var window = new Window { X = 0, Y = 0, Width = 20, Height = 8 };
+        window.Children.Add(widget);
+        var d = Start(window);
+        Assert.Equal(new Rect(0, 0, 18, 6), widget.Bounds);
+
+        window.Width = 30;
+        window.Height = 10;
+        d.Pump();
+        Assert.Equal(new Rect(0, 0, 28, 8), widget.Bounds);
+
+        // Only while it is the only child.
+        window.Children.Add(new Label { Text = "x" });
+        window.Width = 40;
+        d.Pump();
+        Assert.Equal(new Rect(0, 0, 28, 8), widget.Bounds);
+    }
+
+    [Fact]
+    public void WidgetsDoNotFillTheirWindowByDefault()
+    {
+        var widget = new Widget { Width = 5, Height = 2 };
+        var window = new Window { X = 0, Y = 0, Width = 20, Height = 8 };
+        window.Children.Add(widget);
+        var d = Start(window);
+        window.Width = 30;
+        d.Pump();
+        Assert.Equal(new Rect(0, 0, 5, 2), widget.Bounds);
+    }
+
     [Fact]
     public void SplitPaneCentresAndDragsTheDivider()
     {
