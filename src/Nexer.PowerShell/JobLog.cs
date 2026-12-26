@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Management.Automation;
 
@@ -23,13 +24,14 @@ internal readonly record struct JobEntry(JobStream Stream, object? Value);
 /// earlier is listed stream by stream, since PowerShell does not record the order between streams.
 /// </summary>
 /// <remarks>
-/// Jobs write on their own threads, possibly while holding a collection's lock. Handlers therefore only queue a
-/// notice (which stream, up to which index) and <see cref="Drain"/>, called on the UI thread, does the reading.
+/// Jobs write on their own threads, while holding a collection's lock. Handlers therefore only queue the record, and
+/// <see cref="Drain"/>, called on the UI thread, takes it from there. Records are taken as they are added rather than
+/// read by index later: indexes start over whenever something else receives (removes) the job's output.
 /// </remarks>
 internal sealed class JobLog : IDisposable
 {
-    private readonly ConcurrentQueue<(Source Source, int Index)> notices = new();
-    private readonly List<Source> sources = [];
+    private readonly ConcurrentQueue<JobEntry> arrived = new();
+    private readonly List<Action> detach = [];
     private readonly List<JobEntry> entries = [];
     private readonly HashSet<Job> failuresReported = [];
     private readonly Job[] leaves;
@@ -91,21 +93,7 @@ internal sealed class JobLog : IDisposable
     {
         // Sampled first: records written before the job finished are then certain to be read below.
         bool finished = IsFinished(Job);
-        while (notices.TryDequeue(out var notice))
-        {
-            while (notice.Source.Next <= notice.Index)
-            {
-                if (!notice.Source.Read(notice.Source.Next, out var value))
-                {
-                    // Something else received (removed) the job's output; carry on after what is left.
-                    notice.Source.Next = notice.Source.Count;
-                    break;
-                }
-
-                notice.Source.Next++;
-                Add(notice.Source.Stream, value);
-            }
-        }
+        while (arrived.TryDequeue(out var entry)) Add(entry.Stream, entry.Value);
 
         foreach (var leaf in leaves)
         {
@@ -114,13 +102,13 @@ internal sealed class JobLog : IDisposable
             if (!entries.Any(e => e.Stream == JobStream.Error && e.Value?.ToString() == reason.Message)) Add(JobStream.Error, reason.Message);
         }
 
-        if (finished && notices.IsEmpty) IsComplete = true;
+        if (finished && arrived.IsEmpty) IsComplete = true;
     }
 
     public void Dispose()
     {
-        foreach (var source in sources) source.Detach();
-        sources.Clear();
+        foreach (var action in detach) action();
+        detach.Clear();
     }
 
     private void Add(JobStream stream, object? value)
@@ -131,10 +119,16 @@ internal sealed class JobLog : IDisposable
 
     private void Attach<T>(JobStream stream, PSDataCollection<T> collection)
     {
-        var source = new Source<T>(stream, collection, notices);
-        sources.Add(source);
-        // After subscribing, so nothing falls in between; Drain ignores indexes it has already passed.
-        if (source.Count is > 0 and var count) notices.Enqueue((source, count - 1));
+        void OnDataAdding(object? sender, DataAddingEventArgs e) => arrived.Enqueue(new JobEntry(stream, e.ItemAdded));
+
+        // The lock under which records are added and DataAdding is raised, so each is either already there or announced.
+        lock (((ICollection)collection).SyncRoot)
+        {
+            for (int i = 0; i < collection.Count; i++) arrived.Enqueue(new JobEntry(stream, collection[i]));
+            collection.DataAdding += OnDataAdding;
+        }
+
+        detach.Add(() => collection.DataAdding -= OnDataAdding);
     }
 
     private static bool TryRead<T>(PSDataCollection<T> collection, int index, out T? value)
@@ -149,40 +143,5 @@ internal sealed class JobLog : IDisposable
             value = default;
             return false;
         }
-    }
-
-    private abstract class Source(JobStream stream)
-    {
-        public JobStream Stream { get; } = stream;
-        public int Next { get; set; }
-        public abstract int Count { get; }
-        public abstract bool Read(int index, out object? value);
-        public abstract void Detach();
-    }
-
-    private sealed class Source<T> : Source
-    {
-        private readonly PSDataCollection<T> collection;
-        private readonly ConcurrentQueue<(Source, int)> notices;
-
-        public Source(JobStream stream, PSDataCollection<T> collection, ConcurrentQueue<(Source, int)> notices) : base(stream)
-        {
-            this.collection = collection;
-            this.notices = notices;
-            collection.DataAdded += OnDataAdded;
-        }
-
-        public override int Count => collection.Count;
-
-        public override bool Read(int index, out object? value)
-        {
-            bool read = TryRead(collection, index, out var item);
-            value = item;
-            return read;
-        }
-
-        public override void Detach() => collection.DataAdded -= OnDataAdded;
-
-        private void OnDataAdded(object? sender, DataAddedEventArgs e) => notices.Enqueue((this, e.Index));
     }
 }

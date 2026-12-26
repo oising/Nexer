@@ -57,6 +57,41 @@ public class JobViewerTests
     }
 
     [Fact]
+    public void KeepsArrivalOrderWhenAWarningFollowsATableRowAtOnce()
+    {
+        var log = new List<string>();
+        using var formatter = new JobFormatter(80, text => { lock (log) log.Add(text); });
+        formatter.Add(new JobEntry(JobStream.Output, Row("alpha", 11)));
+        formatter.Add(new JobEntry(JobStream.Warning, new WarningRecord("slow disk")));
+        formatter.Add(new JobEntry(JobStream.Output, Row("beta", 22)));
+        formatter.Flush();
+        string Text()
+        {
+            lock (log) return string.Concat(log);
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => Text().Contains("beta") && Text().Contains("slow disk"), TimeSpan.FromSeconds(15)), Text());
+        string text = Text();
+        int alpha = text.IndexOf("alpha", StringComparison.Ordinal), warning = text.IndexOf("slow disk", StringComparison.Ordinal);
+        Assert.True(alpha >= 0 && alpha < warning && warning < text.IndexOf("beta", StringComparison.Ordinal), text);
+        Assert.Equal(alpha, text.LastIndexOf("alpha", StringComparison.Ordinal));
+        Assert.Equal(text.IndexOf("ItemName", StringComparison.Ordinal), text.LastIndexOf("ItemName", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void LetsGoOfTheJobsWhenItIsClosedWithoutEverRunning()
+    {
+        var job = new FakeJob("a");
+        var viewer = new JobViewer(new FakeJobSource(job));
+        var log = viewer.Windows.OfType<JobOutputWindow>().Single().View.Log!;
+        viewer.Dispose();
+        viewer.Dispose();
+        job.Output.Add(new PSObject("later"));
+        log.Drain();
+        Assert.Empty(log.Entries);
+    }
+
+    [Fact]
     public void SelectingAnotherJobShowsItsOutput()
     {
         var first = new FakeJob("first");

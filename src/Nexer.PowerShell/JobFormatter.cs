@@ -28,6 +28,7 @@ internal sealed class JobFormatter : IDisposable
     private readonly List<object?> held = [];
     private readonly List<string> released = [];
     private List<string>? preview;
+    private int previewed; // how many of the held objects the preview shows
 
     /// <param name="width">Width to format for.</param>
     /// <param name="write">Receives text, with <c>\n</c> line ends and SGR colours, on the formatter's thread.</param>
@@ -67,7 +68,12 @@ internal sealed class JobFormatter : IDisposable
                 }
                 else if (entry is null) End();
                 else if (entry.Value.Stream == JobStream.Output) FormatObject(entry.Value.Value);
-                else Emit(FormatRecord(entry.Value));
+                else
+                {
+                    // Objects still held arrived first, so they have to be shown first.
+                    if (held.Count > previewed) Preview();
+                    Emit(FormatRecord(entry.Value));
+                }
             }
 
             pipeline?.Dispose();
@@ -109,21 +115,24 @@ internal sealed class JobFormatter : IDisposable
 
     private void Preview()
     {
-        preview = [];
+        List<string> lines = [];
         try
         {
             using var throwaway = CreatePipeline();
-            foreach (var value in held) AddLines(preview, throwaway.Process(value));
-            AddLines(preview, throwaway.End());
+            foreach (var value in held) AddLines(lines, throwaway.Process(value));
+            AddLines(lines, throwaway.End());
         }
         catch (Exception e) when (e is RuntimeException or InvalidOperationException)
         {
-            preview.Clear();
+            lines.Clear();
         }
 
         // The end of a table adds blank lines that a table still growing does not have yet.
-        while (preview.Count > 0 && string.IsNullOrWhiteSpace(preview[^1])) preview.RemoveAt(preview.Count - 1);
-        foreach (string line in preview) Emit($"{line}{Reset}\n");
+        while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[^1])) lines.RemoveAt(lines.Count - 1);
+        int shown = ShownOf(lines);
+        preview = lines;
+        previewed = held.Count;
+        foreach (string line in lines.Skip(shown)) Emit($"{line}{Reset}\n");
     }
 
     private void End()
@@ -149,6 +158,7 @@ internal sealed class JobFormatter : IDisposable
         held.Clear();
         released.Clear();
         preview = null;
+        previewed = 0;
     }
 
     private void Release(Array output, bool ending = false)
@@ -158,13 +168,18 @@ internal sealed class JobFormatter : IDisposable
         if (released.TrueForAll(string.IsNullOrWhiteSpace) && !pipelineStarted && !ending) return;
         string[] lines = [.. released];
         released.Clear();
-        // If the layout changed after all (say, wider columns), show the table again rather than half of it.
-        int shown = preview is not null && lines.Take(preview.Count).SequenceEqual(preview) ? preview.Count : 0;
+        int shown = ShownOf(lines);
         pipelineStarted = true;
         held.Clear();
         preview = null;
+        previewed = 0;
         foreach (string line in lines.Skip(shown)) Emit($"{line}{Reset}\n");
     }
+
+    // How many of these lines the preview has already shown. If the layout changed after all (say, wider columns), none:
+    // show the table again rather than half of it.
+    private int ShownOf(IReadOnlyCollection<string> lines) =>
+        preview is not null && lines.Take(preview.Count).SequenceEqual(preview) ? preview.Count : 0;
 
     private static void AddLines(List<string> lines, Array output)
     {

@@ -55,7 +55,12 @@ public class JobLogTests
         job.Output.ReadAll();
         job.Output.Add(new PSObject("three"));
         log.Drain();
-        Assert.Equal(["one", "two"], log.Entries.Take(2).Select(e => e.Value!.ToString()));
+        // Also when it is received before the log gets to it.
+        job.Output.Add(new PSObject("four"));
+        job.Output.ReadAll();
+        job.Output.Add(new PSObject("five"));
+        log.Drain();
+        Assert.Equal(["one", "two", "three", "four", "five"], log.Entries.Select(e => e.Value!.ToString()));
     }
 
     [Fact]

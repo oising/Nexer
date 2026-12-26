@@ -16,7 +16,7 @@ internal interface IJobSource
 }
 
 /// <summary>The full-screen job viewer: a job list beside the live output of the selected job.</summary>
-internal sealed class JobViewer : Application
+internal sealed class JobViewer : Application, IDisposable
 {
     internal static readonly TimeSpan RefreshInterval = TimeSpan.FromMilliseconds(50);
 
@@ -36,9 +36,19 @@ internal sealed class JobViewer : Application
         listWindow.List.Opened += (_, _) => OpenSelected();
         Windows.Add(outputWindow);
         Windows.Add(listWindow);
-        Exiting += (_, _) => Release();
+        Exiting += (_, _) => Dispose();
         AddTimer(RefreshInterval, RefreshJobs, recurring: true);
-        RefreshJobs();
+        try
+        {
+            RefreshJobs();
+        }
+        catch
+        {
+            // The caller gets no viewer to dispose.
+            Dispose();
+            throw;
+        }
+
         // The screen size is known once a host is attached; posted work runs before the first frame.
         Post(Arrange);
     }
@@ -179,7 +189,8 @@ internal sealed class JobViewer : Application
         return log;
     }
 
-    private void Release()
+    /// <summary>Stops following the jobs. Also needed when the viewer never ran, since it follows them from the start.</summary>
+    public void Dispose()
     {
         foreach (var window in Windows.OfType<JobOutputWindow>()) window.View.Stop();
         foreach (var log in logs.Values) log.Dispose();

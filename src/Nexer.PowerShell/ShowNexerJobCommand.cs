@@ -61,6 +61,7 @@ public sealed class ShowNexerJobCommand : PSCmdlet
         }
         finally
         {
+            viewer?.Dispose();
             viewer = null;
             style.OutputRendering = rendering;
         }
