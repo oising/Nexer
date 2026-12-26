@@ -1,7 +1,8 @@
 # PowerShell job viewer
 
-`Nexer.PowerShell` is a PowerShell module that shows background jobs and their live output in a full-screen
-viewer. Open it from the prompt, look at what your jobs are doing, close it, and carry on typing.
+`Nexer.PowerShell` is a sample application of Nexer: a PowerShell module that shows background jobs and
+their live output in a full-screen viewer. Open it from the prompt, look at what your jobs are doing, close it, and
+carry on typing.
 
 It works with every kind of job `Get-Job` lists: `Start-Job`, `Start-ThreadJob`, `command &` and
 `Invoke-Command -AsJob`.
@@ -11,8 +12,8 @@ It works with every kind of job `Get-Job` lists: `Start-Job`, `Start-ThreadJob`,
 Requires PowerShell 7.6 or later. The module is not published yet; build it and import it from the build output:
 
 ```powershell
-dotnet build src\Nexer.PowerShell -c Release
-Import-Module .\src\Nexer.PowerShell\bin\Release\net10.0\Nexer.PowerShell.psd1
+dotnet build samples\Nexer.PowerShell -c Release
+Import-Module .\samples\Nexer.PowerShell\bin\Release\net10.0\Nexer.PowerShell.psd1
 Set-NexerJobKeyHandler          # Alt+J opens the viewer; use -Chord for another key
 ```
 
@@ -56,7 +57,7 @@ parent shows the output of all of them.
 `Show-NexerJob` runs the Nexer application on the pipeline thread, over the alternate screen. PowerShell is waiting for
 the cmdlet meanwhile, so nothing else reads keys or draws.
 
-- `JobLog` follows a job's stream collections by index, without removing anything from them.
+- `JobLog` takes note of each record as it is added to a job's streams, without removing anything from them.
 - `JobFormatter` passes objects to `Out-String -Stream` on a thread and runspace of its own.
 - `JobOutputView` feeds the resulting text to a `VtEmulator`, which handles colours, wrapping and scrollback.
 - `JobListWindow` and `JobOutputWindow` are XAML windows around the two custom-drawn controls, `JobListView` and
