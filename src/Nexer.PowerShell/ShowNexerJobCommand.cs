@@ -32,8 +32,8 @@ public sealed class ShowNexerJobCommand : PSCmdlet
     /// <inheritdoc/>
     protected override void EndProcessing()
     {
-        // An empty pipeline (Get-Job x | Show-NexerJob) is not a request for every job.
-        if (MyInvocation.ExpectingInput && jobs.Count == 0) return;
+        // An empty selection (Get-Job x | Show-NexerJob, or -Job @()) is not a request for every job.
+        if (jobs.Count == 0 && (MyInvocation.ExpectingInput || MyInvocation.BoundParameters.ContainsKey(nameof(Job)))) return;
         if (Console.IsInputRedirected || Console.IsOutputRedirected)
         {
             ThrowTerminatingError(new ErrorRecord(
