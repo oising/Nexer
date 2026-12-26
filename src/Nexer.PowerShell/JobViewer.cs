@@ -2,7 +2,6 @@ using System.Management.Automation;
 using Nexer.Input;
 using Nexer.Ui;
 using Nexer.Ui.Controls;
-using Nexer.Ui.Menus;
 using Key = Nexer.Input.Key;
 
 namespace Nexer.PowerShell;
@@ -73,6 +72,7 @@ internal sealed class JobViewer : Application
             if (key.Key == Key.Character && key.Modifiers == KeyModifiers.None && key.Char.Value is >= '1' and <= '6')
             {
                 ActiveOutput.View.ToggleStream((JobStream)(key.Char.Value - '0'));
+                UpdateWindows();
                 return true;
             }
         }
@@ -163,7 +163,14 @@ internal sealed class JobViewer : Application
             logs.Remove(gone);
         }
 
+        UpdateWindows();
+    }
+
+    private void UpdateWindows()
+    {
         foreach (var window in Windows.OfType<JobOutputWindow>()) window.Update();
+        // From the list, the stream keys apply to the output beside it.
+        listWindow.StatusBar!.Text = outputWindow.StreamIndicator;
     }
 
     private JobLog LogOf(Job job)
@@ -177,109 +184,5 @@ internal sealed class JobViewer : Application
         foreach (var window in Windows.OfType<JobOutputWindow>()) window.View.Stop();
         foreach (var log in logs.Values) log.Dispose();
         logs.Clear();
-    }
-
-    internal static StatusKey Shortcut(string key, string text, Action action)
-    {
-        var shortcut = new StatusKey { Key = KeyGesture.Parse(key), Text = text };
-        shortcut.Click += (_, _) => action();
-        return shortcut;
-    }
-}
-
-internal sealed class JobListWindow : Window
-{
-    private readonly JobViewer viewer;
-
-    public JobListWindow(JobViewer viewer)
-    {
-        this.viewer = viewer;
-        Title = "Jobs";
-        AbsolutePosition = true;
-        CloseBox = false;
-        Children.Add(List);
-        StatusBar = new StatusBar
-        {
-            Keys =
-            {
-                JobViewer.Shortcut("Esc", "Close", viewer.Exit),
-                JobViewer.Shortcut("Enter", "Open", viewer.OpenSelected),
-                JobViewer.Shortcut("S", "Stop", viewer.StopSelected),
-                JobViewer.Shortcut("Del", "Remove", viewer.RemoveSelected),
-            },
-            Text = "Tab: output  1-6: streams",
-        };
-    }
-
-    public JobListView List { get; } = new();
-
-    protected override void OnAddedToApplication()
-    {
-        base.OnAddedToApplication();
-        viewer.Arrange();
-    }
-
-    protected override void OnScreenResized() => viewer.Arrange();
-
-    protected override void OnSizeChanged()
-    {
-        base.OnSizeChanged();
-        List.SetDimensions(0, 0, ClientWidth, ClientHeight);
-    }
-}
-
-internal sealed class JobOutputWindow : Window
-{
-    private readonly JobViewer viewer;
-
-    /// <param name="isMain">The window beside the list, which follows its selection and cannot be closed.</param>
-    public JobOutputWindow(JobViewer viewer, bool isMain)
-    {
-        this.viewer = viewer;
-        IsMain = isMain;
-        AbsolutePosition = isMain;
-        CloseBox = !isMain;
-        Children.Add(View);
-        StatusBar = new StatusBar
-        {
-            Keys =
-            {
-                JobViewer.Shortcut("Esc", "Close", isMain ? viewer.Exit : Close),
-                JobViewer.Shortcut("S", "Stop", viewer.StopSelected),
-            },
-        };
-    }
-
-    public bool IsMain { get; }
-
-    public JobOutputView View { get; } = new();
-
-    /// <summary>Takes in new output and brings the title and stream display up to date.</summary>
-    public void Update()
-    {
-        View.Refresh();
-        string title = "Output";
-        if (View.Log is { } log)
-        {
-            title = $"{log.Job.Name} - {JobListView.Describe(log.Job.JobStateInfo.State).Text}";
-            if (log.Progress is { } progress) title += $" - {progress}";
-            if (View.ScrollOffset > 0) title += $" [-{View.ScrollOffset}]";
-        }
-
-        Title = title;
-        StatusBar!.Text = "Streams: " + string.Join(' ', Enum.GetValues<JobStream>()
-            .Select(s => View.IsStreamVisible(s) ? $"{(int)s}:{s}" : $"{(int)s}:-"));
-    }
-
-    protected override void OnScreenResized()
-    {
-        if (IsMain) viewer.Arrange();
-        else base.OnScreenResized();
-    }
-
-    protected override void OnSizeChanged()
-    {
-        base.OnSizeChanged();
-        View.SetDimensions(0, 0, ClientWidth, ClientHeight);
     }
 }

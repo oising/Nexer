@@ -55,6 +55,8 @@ internal sealed class JobOutputView : Widget
         }
     }
 
+    protected override bool FillsWindow => true;
+
     public bool IsStreamVisible(JobStream stream) => visible.Contains(stream);
 
     public void ToggleStream(JobStream stream)

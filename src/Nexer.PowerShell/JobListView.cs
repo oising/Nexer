@@ -28,6 +28,8 @@ internal sealed class JobListView : Widget
 
     protected override bool UpDownSwitchesWidget => false;
 
+    protected override bool FillsWindow => true;
+
     /// <summary>Replaces the rows, keeping the selected job selected if it is still there.</summary>
     public void SetRows(IReadOnlyList<JobRow> value)
     {

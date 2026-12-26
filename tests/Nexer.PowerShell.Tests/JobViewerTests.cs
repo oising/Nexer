@@ -85,6 +85,22 @@ public class JobViewerTests
     }
 
     [Fact]
+    public void StatusBarShowsWhichStreamsAreVisible()
+    {
+        var driver = Start(new FakeJob("a"));
+        Assert.Contains("Streams 123456", driver.Row(23));
+        driver.Type("3");
+        Assert.Contains("Streams 12·456", driver.Row(23));
+
+        // The same view from its own window; a job opened separately has its own filter.
+        driver.Key(Key.Tab);
+        Assert.Contains("Streams 12·456", driver.Row(23));
+        driver.Key(Key.Tab);
+        driver.Key(Key.Enter);
+        Assert.Contains("Streams 123456", driver.Row(23));
+    }
+
+    [Fact]
     public void ShowsWriteHostAndTheReasonAJobFailed()
     {
         var job = new FakeJob("a");

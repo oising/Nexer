@@ -29,7 +29,7 @@ Get-Job ticker | Show-NexerJob  # only these jobs
 | Up, Down | Select a job, or scroll the output |
 | Tab, Shift+Tab | Switch between windows |
 | PgUp, PgDn, Home, End | Page through the list or output; End follows new output again |
-| 1 to 6 | Show or hide a stream: 1 output, 2 error, 3 warning, 4 verbose, 5 debug, 6 information |
+| 1 to 6 | Show or hide a stream: 1 output, 2 error, 3 warning, 4 verbose, 5 debug, 6 information. The status bar lists the streams shown, with a dot for each hidden one: `Streams 12·456` |
 | Enter | Open the job in a window of its own |
 | S | Stop the job |
 | Del | Remove a finished job (asks first) |
@@ -59,3 +59,5 @@ the cmdlet meanwhile, so nothing else reads keys or draws.
 - `JobLog` follows a job's stream collections by index, without removing anything from them.
 - `JobFormatter` passes objects to `Out-String -Stream` on a thread and runspace of its own.
 - `JobOutputView` feeds the resulting text to a `VtEmulator`, which handles colours, wrapping and scrollback.
+- `JobListWindow` and `JobOutputWindow` are XAML windows around the two custom-drawn controls, `JobListView` and
+  `JobOutputView`.

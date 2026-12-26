@@ -1,0 +1,17 @@
+<Window xmlns="https://nexer.dev/ui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Nexer.PowerShell"
+        x:Class="Nexer.PowerShell.JobListWindow"
+        Title="Jobs" AbsolutePosition="True" CloseBox="False">
+  <Window.StatusBar>
+    <StatusBar>
+      <StatusKey Key="Esc" Text="Close" Click="OnClose" />
+      <StatusKey Key="Enter" Text="Open" Click="OnOpen" />
+      <StatusKey Key="S" Text="Stop" Click="OnStop" />
+      <StatusKey Key="Del" Text="Remove" Click="OnRemove" />
+      <StatusKey Key="Tab" Text="Output" Click="OnNextWindow" />
+    </StatusBar>
+  </Window.StatusBar>
+
+  <local:JobListView x:Name="List" />
+</Window>
