@@ -142,9 +142,9 @@ roots, limitations, and additional commands.
 
 ## PowerShell job viewer
 
-The `Nexer.PowerShell` module (PowerShell 7.6 or later, not published yet) adds `Show-NexerJob`: a full-screen view of
-your background jobs with their live, formatted output, which you can open from the prompt with a key. See
-[docs/powershell.md](docs/powershell.md).
+[samples/Nexer.PowerShell](samples/Nexer.PowerShell) is a module for PowerShell 7.6 or later (not published yet) that
+adds `Show-NexerJob`: a full-screen view of your background jobs with their live, formatted output, which you can open
+from the prompt with a key. See [docs/powershell.md](docs/powershell.md).
 
 ## Generic host and dependency injection
 
