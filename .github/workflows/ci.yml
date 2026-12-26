@@ -2,8 +2,16 @@ name: CI
 
 on:
   pull_request:
+    # Skip docs-only changes. Don't widen this to '**/*.md': the generator's AnalyzerReleases.*.md files are build inputs.
+    paths-ignore: &docs
+      - '*.md'
+      - 'docs/**'
+      - '.github/skills/**/*.md'
+      - '.github/pull_request_template.md'
+      - 'tools/Nexer.VSCode/README.md'
   push:
     branches: [main]
+    paths-ignore: *docs
   workflow_dispatch:
 
 permissions:

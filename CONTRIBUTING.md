@@ -16,6 +16,10 @@ Pull requests are gated by `.github/workflows/ci.yml`, which runs build, tests a
 and Ubuntu plus the format check. To make these checks required, enable branch protection on `main` and add the
 `Build & test (windows-latest)`, `Build & test (ubuntu-latest)` and `Format check` status checks.
 
+Docs-only changes skip CI (`paths-ignore` in `ci.yml`). A skipped workflow never reports its status, so if you make
+the checks required, first replace `paths-ignore` with a change-detection job that skips the other jobs; otherwise
+docs-only pull requests can't be merged.
+
 See [docs/architecture.md](docs/architecture.md) for the repository map, project ownership and engineering rules.
 
 ## README screenshots
