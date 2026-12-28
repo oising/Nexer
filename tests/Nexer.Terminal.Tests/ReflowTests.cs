@@ -269,6 +269,69 @@ public class ReflowTests
     }
 
     [Theory]
+    [InlineData(6, 2, 0)] // cut by the reflow
+    [InlineData(3, 4, 0)] // cut when only the height changes
+    [InlineData(3, 4, 100)]
+    public void RowsCutAtTheBottomEndTheWrapAboveThem(int columns, int rows, int scrollback)
+    {
+        var vt = Create(columns, rows, "abcdefghijkl\e[H", scrollback);
+        vt.Resize(3, 2);
+        vt.Resize(3, 3);
+        vt.Feed("\e[3;1HXYZ");
+        vt.Resize(12, 3);
+        Assert.Equal("abcdef\nXYZ", Joined(vt));
+    }
+
+    [Fact]
+    public void SavedCursorAfterTrailingSpacesKeepsItsPlace()
+    {
+        var vt = Create(10, 4, "abc $ \e7\r\nx");
+        vt.Resize(3, 4);
+        vt.Feed("\e8!");
+        Assert.Equal("abc $ !", Joined(vt));
+
+        // It is not text: an old one far to the right adds no rows.
+        vt = Create(40, 4, "abc\e[1;30H\e7\e[2;1Hx");
+        vt.Resize(10, 4);
+        Assert.Equal("abc\nx\n\n", vt.GetText());
+        vt.Feed("\e8!");
+        Assert.Equal("abc      !", vt.GetRowText(0));
+    }
+
+    [Fact]
+    public void CursorSavedAtHomeFollowsItsText()
+    {
+        var vt = Create(4, 2, "abcdefghij\e[H\e7\e[2;3H");
+        vt.Resize(8, 2);
+        vt.Feed("\e8!");
+        Assert.Equal("abcd!fgh\nij", vt.GetText());
+
+        // One that was never saved is the corner of the screen.
+        vt = Create(4, 2, "abcdefghij");
+        vt.Resize(8, 2);
+        vt.Feed("\e8!");
+        Assert.Equal("!bcdefgh\nij", vt.GetText());
+    }
+
+    [Fact]
+    public void LineFeedAfterOverwritingAWrappedRowEndsTheWrap()
+    {
+        var vt = Create(3, 3, "abcdef\e[H12\r\n34");
+        vt.Resize(9, 3);
+        Assert.Equal("12c\n34f\n", vt.GetText());
+
+        // Readline moves around in a wrapped command with line feeds, which must not split it.
+        vt = Create(3, 3, "abcdef\e[H\r\n\e[C");
+        vt.Resize(9, 3);
+        Assert.Equal("abcdef\n\n", vt.GetText());
+
+        // Rewriting the row and wrapping again keeps it whole.
+        vt = Create(3, 3, "abcdef\e[H12345\e[H\r\n");
+        vt.Resize(9, 3);
+        Assert.Equal("12345f\n\n", vt.GetText());
+    }
+
+    [Theory]
     [InlineData("\r\n")]
     [InlineData("")]
     public void OnlyRowsThatStayAreBuilt(string separator)
@@ -423,6 +486,11 @@ public class ReflowTests
 
         // An erased cell counts as written too.
         vt = Create(4, 4, "abc中\e[1;4H\e[X");
+        vt.Resize(8, 4);
+        Assert.Equal("abc 中", vt.GetRowText(0));
+
+        // So do the blanks that deleting leaves at the end.
+        vt = Create(4, 4, "abc中\e[1;4H\e[P");
         vt.Resize(8, 4);
         Assert.Equal("abc 中", vt.GetRowText(0));
 

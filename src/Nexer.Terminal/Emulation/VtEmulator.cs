@@ -124,6 +124,9 @@ public sealed partial class VtEmulator : IVtSink
 
     internal bool ReflowOnResize => options.ReflowOnResize;
 
+    /// <summary>The primary screen and its scrollback, also while the alternate screen is shown.</summary>
+    internal TerminalBuffer PrimaryBuffer => primary;
+
     /// <summary>
     /// Resizes and moves <paramref name="track"/>, positions in the primary buffer's combined view, along with the
     /// text they refer to. A line that left the scrollback becomes negative.
@@ -147,7 +150,7 @@ public sealed partial class VtEmulator : IVtSink
         {
             long discarded = primary.DiscardedLines;
             int row = primary.Resize(columns, rows, cursor.Row, MatchConPtyLayout);
-            if (IsAlternateScreen)
+            if (IsAlternateScreen && !MatchConPtyLayout)
             {
                 savedPrimary = savedPrimary with { Row = Math.Clamp(savedPrimary.Row + row - cursor.Row, 0, rows - 1) };
             }
@@ -192,8 +195,13 @@ public sealed partial class VtEmulator : IVtSink
         primary.Reflow(columns, rows, MatchConPtyLayout, positions);
 
         positions.AsSpan(2).CopyTo(track);
-        // A cursor saved at home (also the initial state) means the corner of the screen, not the text there.
-        if (savedPrimary.Row != 0 || savedPrimary.Column != 0 || savedPrimary.WrapPending)
+        // A cursor that was never saved is the corner of the screen, whatever text is there.
+        if (MatchConPtyLayout)
+        {
+            // ConPTY does not move it.
+            savedPrimary = savedPrimary with { WrapPending = false };
+        }
+        else if (savedPrimary.Explicit)
         {
             var saved = ToScreen(positions[1]);
             savedPrimary = savedPrimary with { Row = saved.Row, Column = saved.Column, WrapPending = saved.WrapPending };
@@ -552,6 +560,7 @@ public sealed partial class VtEmulator : IVtSink
     {
         // In ConPTY's copy of the screen a line feed ends the wrap of the row it leaves, wherever that is.
         if (MatchConPtyLayout && !wrapping) Buffer[CursorRow].Wrapped = false;
+        else if (!wrapping) Buffer[CursorRow].EndWrapIfOverwritten();
         if (CursorRow == ScrollBottom)
         {
             Buffer.ScrollUp(ScrollTop, ScrollBottom, 1, EraseStyle, keepHistory: !IsAlternateScreen, wrapping);
@@ -730,7 +739,7 @@ public sealed partial class VtEmulator : IVtSink
 
     private void SaveCursor() =>
         SavedSlot = new(CursorColumn, CursorRow, CurrentStyle, OriginMode, AutoWrap, WrapPending,
-            charsets[0], charsets[1], charsets[2], charsets[3], glIndex);
+            charsets[0], charsets[1], charsets[2], charsets[3], glIndex, Explicit: true);
 
     private void RestoreCursor()
     {

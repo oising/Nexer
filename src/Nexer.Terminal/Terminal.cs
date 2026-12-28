@@ -197,14 +197,15 @@ public class Terminal : Widget
     {
         if (session is not { } target || Width <= 0 || Height <= 0) return;
         int offset = scrollOffset;
-        bool cut = false;
+        bool narrowed = false; // rows were cut at the right rather than wrapped
         target.Resize(Width, Height, () =>
         {
             var emulator = target.Emulator;
             SyncSelection(emulator.Buffer);
-            cut = Width < emulator.Columns && (emulator.IsAlternateScreen || !emulator.ReflowOnResize);
-            if (emulator.IsAlternateScreen) return [];
-            var top = new BufferPosition(Math.Max(0, emulator.Buffer.ScrollbackCount - scrollOffset), 0);
+            narrowed = Width < emulator.Columns && (emulator.IsAlternateScreen || !emulator.ReflowOnResize);
+            // The scroll position is that of the primary screen, which also reflows behind the alternate one.
+            var top = new BufferPosition(Math.Max(0, emulator.PrimaryBuffer.ScrollbackCount - scrollOffset), 0);
+            if (emulator.IsAlternateScreen) return [top];
             TrimSelectionEnd(emulator.Buffer);
             return selectionAnchor is { } anchor && selectionEnd is { } end
                 ? [top, new(anchor.Line, anchor.Column), new(end.Line, end.Column)]
@@ -212,30 +213,33 @@ public class Terminal : Widget
         },
         positions =>
         {
-            var buffer = target.Emulator.Buffer;
-            if (positions.Length == 0)
+            var emulator = target.Emulator;
+            var buffer = emulator.Buffer;
+            int history = emulator.PrimaryBuffer.ScrollbackCount;
+            if (offset > 0) offset = Math.Clamp(history - positions[0].Line, 0, history);
+
+            bool cut = narrowed;
+            selectionResize = buffer.ResizeGeneration;
+            if (emulator.IsAlternateScreen)
             {
-                // The alternate screen does not reflow; rows it lost at the top are in DiscardedLines.
-                selectionResize = buffer.ResizeGeneration;
+                // It does not reflow; rows it lost at the top are in DiscardedLines.
                 cut |= buffer.DiscardedLines != selectionDiscarded;
                 SyncSelection(buffer);
-                cut |= CutSelection(buffer.Rows);
-                if (cut) RefreshSelectedText();
-                return;
+            }
+            else
+            {
+                selectionDiscarded = buffer.DiscardedLines;
+                if (positions.Length == 3)
+                {
+                    SetSelection((positions[1].Line, positions[1].Column), (positions[2].Line, positions[2].Column));
+                    cut |= positions[1].Line < 0 || positions[2].Line < 0;
+                }
             }
 
-            if (offset > 0) offset = Math.Clamp(buffer.ScrollbackCount - positions[0].Line, 0, buffer.ScrollbackCount);
-            selectionDiscarded = buffer.DiscardedLines;
-            selectionResize = buffer.ResizeGeneration;
-            if (positions.Length == 3)
-            {
-                SetSelection((positions[1].Line, positions[1].Column), (positions[2].Line, positions[2].Column));
-                cut |= positions[1].Line < 0 || positions[2].Line < 0;
-                cut |= CutSelection(buffer.ScrollbackCount + buffer.Rows);
-                if (cut) RefreshSelectedText();
-            }
+            cut |= CutSelection(buffer, narrowed);
+            if (cut) RefreshSelectedText();
         });
-        if (offset != scrollOffset) ScrollOffset = offset;
+        if (SetProperty(ref scrollOffset, offset, nameof(ScrollOffset))) Invalidate();
     }
 
     // An end in the padding of a wrapped line would move to the first character of the next row, selecting it too.
@@ -253,19 +257,25 @@ public class Terminal : Widget
         else selectionEnd = last;
     }
 
-    // Rows below the cursor are cut when the screen gets shorter.
-    private bool CutSelection(int lines)
+    // Rows below the cursor are cut when the screen gets shorter, and columns when it gets narrower without reflow.
+    private bool CutSelection(TerminalBuffer buffer, bool narrowed)
     {
         if (selectionAnchor is not { } anchor || selectionEnd is not { } end) return false;
-        if (anchor.Line < lines && end.Line < lines) return false;
-        if (anchor.Line >= lines && end.Line >= lines)
+        int lines = buffer.ScrollbackCount + buffer.Rows;
+        bool reversed = Compare(anchor, end) > 0;
+        var (first, last) = reversed ? (end, anchor) : (anchor, end);
+        if (last.Line >= lines) last = (lines - 1, int.MaxValue);
+        if (narrowed && first.Line < lines && first.Column >= buffer.GetCombined(first.Line).Length) first = (first.Line + 1, 0);
+        if (narrowed) last.Column = Math.Min(last.Column, buffer.GetCombined(last.Line).Length - 1);
+        if (Compare(first, last) > 0)
         {
             ResetSelection();
             return true;
         }
 
-        if (anchor.Line >= lines) selectionAnchor = (lines - 1, int.MaxValue);
-        if (end.Line >= lines) selectionEnd = (lines - 1, int.MaxValue);
+        var (newAnchor, newEnd) = reversed ? (last, first) : (first, last);
+        if (newAnchor == anchor && newEnd == end) return false;
+        (selectionAnchor, selectionEnd) = (newAnchor, newEnd);
         return true;
     }
 

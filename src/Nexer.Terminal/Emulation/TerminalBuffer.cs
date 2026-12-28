@@ -39,6 +39,7 @@ public sealed class TerminalLine
     private bool wrapped;
     private int wrapPadding;
     private TerminalCell[]? clipped;
+    private bool overwritten;
 
     public TerminalLine(int columns, CellStyle style = default)
     {
@@ -55,6 +56,7 @@ public sealed class TerminalLine
         {
             wrapped = value;
             wrapPadding = 0;
+            overwritten = false;
         }
     }
 
@@ -66,6 +68,16 @@ public sealed class TerminalLine
     {
         wrapped = true;
         wrapPadding = padding;
+        overwritten = false;
+    }
+
+    /// <summary>
+    /// Ends the wrap for a line feed if the line was written to after it wrapped: that is new text with a hard end. A line
+    /// feed alone is no reason, since shells also use it to move the cursor around in a wrapped command.
+    /// </summary>
+    internal void EndWrapIfOverwritten()
+    {
+        if (overwritten) Wrapped = false;
     }
 
     /// <summary>
@@ -191,6 +203,7 @@ public sealed class TerminalLine
         if (column < 0 || column >= cells.Length || count <= 0) return;
         count = Math.Min(count, cells.Length - column);
         clipped = null;
+        wrapPadding = 0; // the blanks at the end are written, as in Erase
         FixLeft(column);
         FixRight(column + count);
         Array.Copy(cells, column + count, cells, column, cells.Length - column - count);
@@ -202,6 +215,7 @@ public sealed class TerminalLine
     {
         if (column < 0 || column >= cells.Length) return;
         clipped = null;
+        overwritten = wrapped;
         // What is written into the padding is text, even a space.
         wrapPadding = Math.Clamp(cells.Length - column - width, 0, wrapPadding);
         FixLeft(column);
@@ -224,6 +238,7 @@ public sealed class TerminalLine
         wrapped = other.wrapped;
         wrapPadding = other.wrapPadding;
         clipped = other.clipped;
+        overwritten = other.overwritten;
     }
 
     // A boundary at `column` must not cut a wide pair: the surviving half becomes a default blank (as CellSurface does).
@@ -444,7 +459,9 @@ public sealed partial class TerminalBuffer
                 else DiscardedLines++;
             }
 
+            bool cutBelow = drop + rows < Rows;
             lines = lines[drop..(drop + rows)];
+            if (cutBelow && !matchConPty) lines[^1].Wrapped = false;
             cursorRow -= drop;
         }
         else if (rows > Rows)

@@ -15,7 +15,7 @@ public sealed partial class TerminalBuffer
 
     /// <summary>
     /// Re-wraps soft-wrapped lines of the scrollback and the screen to a new width, and moves
-    /// <paramref name="positions"/> along with their text. Entry 0 is the cursor. A position after the text may end
+    /// <paramref name="positions"/> along with their text. Entry 0 is the cursor, and entry 1 the saved cursor. A position after the text may end
     /// up just past a full row, and one may land in the scrollback, or become negative when its line is evicted from
     /// there.
     /// </summary>
@@ -99,6 +99,8 @@ public sealed partial class TerminalBuffer
             screen[row].Fit(columns);
         }
 
+        // The rest of the last row's line may have been cut.
+        if (!matchConPty && top + rows < count) screen[^1].Wrapped = false;
         DiscardedLines += evicted;
         lines = screen;
         Columns = columns;
@@ -137,7 +139,7 @@ public sealed partial class TerminalBuffer
             for (int i = 0; i < positions.Length; i++)
             {
                 if (positions[i].Line == line.End)
-                    moved[i] = new BufferPosition(count, Math.Min(positions[i].Column, columns));
+                    moved[i] = new BufferPosition(count, ToColumn(i, positions[i].Column, columns));
             }
 
             return count++;
@@ -150,10 +152,17 @@ public sealed partial class TerminalBuffer
         for (int index = line.First; index <= line.End; index++)
         {
             int text = TextOf(line, index).Length;
+            bool clipped = !GetCombined(index).Clipped.IsEmpty;
             if (index == oldTop) topOffset = length;
             for (int i = 0; i < positions.Length; i++)
             {
                 if (positions[i].Line != index) continue;
+                if (i == SavedCursor && index == line.End && !clipped)
+                {
+                    offsets[i] = length + positions[i].Column;
+                    continue;
+                }
+
                 offsets[i] = length + (positions[i].Column >= GetCombined(index).Length ? text : Math.Clamp(positions[i].Column, 0, text));
             }
 
@@ -167,7 +176,7 @@ public sealed partial class TerminalBuffer
             for (int i = 0; i < offsets.Length; i++)
             {
                 if (offsets[i] >= rows.Start && (offsets[i] < rows.Next || rows.IsLast))
-                    moved[i] = new BufferPosition(count, Math.Min(offsets[i] - rows.Start, columns));
+                    moved[i] = new BufferPosition(count, ToColumn(i, offsets[i] - rows.Start, columns));
             }
 
             if (topOffset >= rows.Start) topRow = count;
@@ -176,6 +185,13 @@ public sealed partial class TerminalBuffer
 
         return topRow;
     }
+
+    private const int SavedCursor = 1;
+
+    // The saved cursor keeps its distance from the end of the text, but the blanks up to it are not text: it may be an
+    // old one, far to the right. Then it goes to the last column, without a pending wrap.
+    private static int ToColumn(int position, int column, int columns) =>
+        position == SavedCursor && column > columns ? columns - 1 : Math.Min(column, columns);
 
     // Builds those rows of a line that fall within `output`, whose first element is row `from`.
     private void Build(in LogicalLine line, int columns, int from, Span<TerminalLine?> output)

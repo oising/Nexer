@@ -585,6 +585,88 @@ public class TerminalWidgetTests
     });
 
     [Fact]
+    public void SelectedTextFollowsASelectionCutOnThePrimaryScreen() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow();
+        using var _ = child;
+        using var __ = session;
+        await ShowAsync(driver, session, child, "1\r\n2\r\n3\r\n4\r\n5\e[H", "5");
+        driver.Drag(1, 4, 1, 6);
+        Assert.Equal("3\n4\n5", window.Terminal.SelectedText);
+        window.Height = 6;
+        driver.Pump();
+        Assert.Equal("3\n4", window.Terminal.SelectedText);
+    });
+
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "\e[?1049h")]
+    public void SelectionOfColumnsThatWereCutDoesNotComeBack(bool reflow, string prefix) => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow(reflow);
+        using var _ = child;
+        using var __ = session;
+        string text = new string('a', 20) + "bcdef";
+        await ShowAsync(driver, session, child, prefix + text, "def");
+        driver.Drag(22, 2, 25, 2); // all of it is cut
+        window.Width = 22;
+        driver.Pump();
+        window.Width = 40;
+        driver.Pump();
+        Assert.Equal(string.Empty, window.Terminal.SelectedText);
+        Assert.False(driver.Style(22, 2).Flags.HasFlag(CellStyleFlags.Inverse));
+
+        driver.Drag(19, 2, 25, 2); // part of it is cut
+        window.Width = 22;
+        driver.Pump();
+        window.Width = 40;
+        driver.Pump();
+        Assert.Equal("aa", window.Terminal.SelectedText);
+        Assert.True(driver.Style(20, 2).Flags.HasFlag(CellStyleFlags.Inverse));
+        Assert.False(driver.Style(21, 2).Flags.HasFlag(CellStyleFlags.Inverse));
+    });
+
+    [Fact]
+    public void ScrolledBackViewStaysOnItsTextWhenReflowedBehindTheAlternateScreen() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow();
+        using var _ = child;
+        using var __ = session;
+        string text = string.Join("\r\n", Enumerable.Range(10, 20).Select(i => $"L{i} " + new string('x', 30)));
+        await ShowAsync(driver, session, child, text, "L29");
+        window.Terminal.ScrollOffset = 8;
+        driver.Pump();
+        Assert.Equal("L14", driver.Row(2, 1, 3));
+        await ShowAsync(driver, session, child, "\e[?1049h\e[Halternate", "alternate");
+        window.Width = 22;
+        driver.Pump();
+        Assert.Equal("alternate", driver.Row(2, 1, 9));
+        child.Write("\e[?1049l");
+        await session.WaitForTextAsync("L29", Timeout);
+        await RenderedAsync(driver, d => d.Text().Contains("L14", StringComparison.Ordinal));
+        Assert.Equal("L14", driver.Row(2, 1, 3));
+    });
+
+    [Fact]
+    public void WindowResizesTheTerminalInOneStep() => UiThread.Run(async () =>
+    {
+        using var child = new FakeChild();
+        using var session = new TerminalSession(child.Connection, 38, 4, new VtEmulatorOptions { ScrollbackLines = 0 });
+        session.Start();
+        var window = new TerminalWindow(session, "Shell") { Centered = false, X = 0, Y = 0, Width = 40, Height = 6 };
+        var app = new Application();
+        app.Windows.Add(window);
+        var driver = new UiDriver(app, 60, 20);
+        string line = new('x', 30);
+        await ShowAsync(driver, session, child, $"1{line}\r\n2{line}\r\n3{line}\r\n4{line}", "4x");
+        window.SetDimensions(window.X, window.Y, 22, 10);
+        driver.Pump();
+        Assert.Equal((20, 8), (session.Emulator.Columns, session.Emulator.Rows));
+        Assert.Equal("1xx", driver.Row(2, 1, 3));
+        Assert.Equal("4xx", driver.Row(8, 1, 3));
+    });
+
+    [Fact]
     public void SelectedTextFollowsASelectionCutByEviction() => UiThread.Run(async () =>
     {
         using var child = new FakeChild();

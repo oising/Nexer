@@ -150,8 +150,8 @@ is truncated or padded, but the primary screen behind it is reflowed.
 - On Windows, ConPTY lays out its own copy of the screen, does not repaint after a resize and then addresses rows
   absolutely. Sessions on ConPTY therefore follow its layout: the screen is wrapped separately from the scrollback,
   scrollback is never pulled back in (also when only the height grows), a pending wrap is forgotten, a cursor after a
-  row that became exactly full moves to the next row, and rows that were erased, inserted or scrolled stay joined
-  where ConPTY keeps them joined.
+  row that became exactly full moves to the next row, a saved cursor (`ESC 7`) keeps its row and
+  column, and rows that were erased, inserted or scrolled stay joined where ConPTY keeps them joined.
 - `ReflowOnResize = false` truncates and pads rows instead.
 
 ## Not supported
