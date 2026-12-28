@@ -42,6 +42,7 @@ public static class NexerXamlConfiguration
             XmlnsAttributes = { Markup("XmlnsDefinitionAttribute") },
             ContentAttributes = { Markup("ContentAttribute") },
             DeferredContentPropertyAttributes = { Markup("DeferredContentAttribute") },
+            DeferredContentExecutorCustomization = Markup("DeferredContent").GetMethod(m => m.Name == "Capture" && m.IsStatic && m.Parameters.Count == 2),
             UsableDuringInitializationAttributes = { Markup("UsableDuringInitializationAttribute") },
             WhitespaceSignificantCollectionAttributes = { Markup("WhitespaceSignificantCollectionAttribute") },
             TrimSurroundingWhitespaceAttributes = { Markup("TrimSurroundingWhitespaceAttribute") },

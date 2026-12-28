@@ -20,7 +20,16 @@
 
   <Label Text="People:" X="1" Y="7" />
   <List x:Name="PeopleList" X="12" Y="7" Width="24" Height="6" ItemsSource="{Binding People}"
-        DisplayMemberBinding="{Binding Name}" SelectedItem="{Binding Selected}" />
+        SelectedItem="{Binding Selected}">
+    <List.ItemTemplate>
+      <DataTemplate>
+        <Widget Height="1">
+          <Label Text="{Binding Name}" MaxWidth="13" />
+          <Label X="14" Text="{Binding Age, StringFormat='{}{0,3} yrs'}" />
+        </Widget>
+      </DataTemplate>
+    </List.ItemTemplate>
+  </List>
   <Button x:Name="AddButton" Text="&amp;Add" X="39" Y="7" Command="{Binding AddCommand}" />
   <Button x:Name="RemoveButton" Text="&amp;Remove" X="39" Y="9" Command="{Binding RemoveCommand}"
           CommandParameter="{Binding Selected}" />

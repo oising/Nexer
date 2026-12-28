@@ -61,6 +61,9 @@ public static class NexerXamlDiagnosticCodes
 
     /// <summary>A binding path is malformed or uses unsupported syntax.</summary>
     public const string InvalidBindingPath = "NXAML0109";
+
+    /// <summary>The content of a <c>DataTemplate</c> is not a single widget.</summary>
+    public const string InvalidDataTemplate = "NXAML0110";
 }
 
 /// <summary>Severity of a <see cref="NexerXamlDiagnostic"/>.</summary>

@@ -1026,6 +1026,9 @@ public class Widget : ISupportInitialize, IResourceProvider, INotifyPropertyChan
 
     // ---- drawing ----
 
+    /// <summary>The colours of the item control row this widget is shown in, or null outside a data template.</summary>
+    internal virtual Nexer.Core.CellStyle? RowStyle => Parent?.RowStyle;
+
     /// <summary>Draws this widget in local coordinates. Children are drawn afterwards by the framework.</summary>
     protected internal virtual void Draw(DrawContext context)
     {

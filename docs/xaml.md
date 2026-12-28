@@ -236,7 +236,8 @@ Mnemonic text such as `&amp;File` is plain string content (`&` must be escaped i
   `{RelativeSource FindAncestor, AncestorType=T, AncestorLevel=n}`; `AncestorType` alone implies `FindAncestor`),
   `DataType` (overrides `x:DataType`).
 - **Source type**: DataContext → the nearest `x:DataType` on the element or an ancestor (a `[DeferredContent]`
-  property starts a new scope: templates need their own `x:DataType`), or `DataType=`; `Self` → the target element's
+  property starts a new scope: a `DataTemplate` takes its own `x:DataType` or the item type of the `ItemsSource`
+  binding next to it; other deferred content needs its own `x:DataType`), or `DataType=`; `Self` → the target element's
   type; `ElementName` → the named element's type (any `x:Name`/`Name` in the document, forward references allowed);
   `FindAncestor` → `AncestorType` (must be a `Widget` type).
 - **Path grammar**:
@@ -293,6 +294,7 @@ before replacing the assembly. `XamlLoader` throws `NexerXamlCompilationExceptio
 | NXAML0107 | Unknown `ElementName` |
 | NXAML0108 | Invalid `RelativeSource` (missing or non-`Widget` `AncestorType`, combined with `ElementName`, …) |
 | NXAML0109 | Invalid binding path syntax, unknown type in a cast/attached segment, impossible cast |
+| NXAML0110 | Invalid `DataTemplate` content (not exactly one widget, or a `Window`) |
 | NXAMLG001–4 | Generator warnings: `x:Class` not found, class not `partial`, `x:Name` field skipped (invalid identifier / clashes with a member), duplicate `x:Class` |
 
 ## Object-model assumptions
@@ -304,7 +306,8 @@ type systems and has no dependency on concrete controls). The compiler relies on
   `UsableDuringInitializationAttribute`, `WhitespaceSignificantCollectionAttribute`,
   `TrimSurroundingWhitespaceAttribute`, `IRootObjectProvider`, `IProvideValueTarget`, `IUriContext`,
   `IParentStackProvider`, `IXmlNamespaceInfoProvider`/`XmlNamespaceInfo`, `IAddChild`, `IAddChild<T>`,
-  `IResourceProvider`, plus the runtime helpers `NameScope` and `XamlComponent`.
+  `IResourceProvider`, plus the runtime helpers `NameScope`, `XamlComponent` and
+  `DeferredContent`.
 - Element types need a public parameterless constructor (value types cannot be elements).
 - `Name`: a public settable `string` property receives `x:Name`.
 - Value types listed under *Value conversion* are matched by simple name in a namespace starting with `Nexer`; a
@@ -315,9 +318,12 @@ type systems and has no dependency on concrete controls). The compiler relies on
 ## Design decisions
 
 - **Name scopes.** Every `x:Name` registers into the document root's scope (last registration wins at runtime).
-  Duplicate names in a document are a compile error, including inside deferred content. Names inside templates
-  are also registered into the root scope when the template is instantiated (the generator does not create fields
-  for them).
+  Duplicate names in a document are a compile error, including inside deferred content. Names inside deferred
+  content are also registered into the root scope when the content is instantiated, except in a `DataTemplate`, where
+  every instance has its own scope. The generator does not create fields for names in either.
+- **Deferred content** is a `Func<IServiceProvider?, object>`. `DeferredContent.Capture` wraps it when the document is
+  built and keeps the root object and the parents, so `{StaticResource}` and event handlers work when the content is
+  built later. The content therefore keeps its document's root alive.
 - **`x:Class` + build.** In compiled assemblies `XamlComponent.Build` of an `x:Class` document calls the public
   parameterless (or `IServiceProvider`) constructor, which is expected to call `InitializeComponent`. The runtime
   loader constructs and populates instead.
@@ -331,8 +337,8 @@ type systems and has no dependency on concrete controls). The compiler relies on
 ## Limitations
 
 - `{Binding}` is compiled only (requires `x:DataType`; no reflection bindings, `MultiBinding`, method calls or
-  multi-argument indexers in paths). No styles/templates beyond `[DeferredContent]` factories, or `x:Arguments`/`x:TypeArguments`
-  constructors beyond what XamlX provides; no `x:Code`.
+  multi-argument indexers in paths). No styles, no templates beyond `DataTemplate` and `[DeferredContent]`
+  factories, no `x:Arguments`/`x:TypeArguments` constructors beyond what XamlX provides; no `x:Code`.
 - Event handlers in documents *without* `x:Class` must be public (they are emitted into a helper type).
 - The rewritten assembly is not re-signed (strong naming unsupported).
 - The SRE loader keeps compiled documents (dynamic assemblies) alive for the process lifetime (non-collectible).

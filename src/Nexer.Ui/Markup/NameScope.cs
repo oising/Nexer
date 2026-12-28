@@ -9,7 +9,8 @@ namespace Nexer.Ui.Markup;
 /// </summary>
 /// <remarks>
 /// Scopes are attached to root objects without requiring any base class (a <see cref="ConditionalWeakTable{TKey,TValue}"/>
-/// keyed by the root). Registering a name twice replaces the earlier entry (templates realized repeatedly re-register).
+/// keyed by the root). Registering a name twice replaces the earlier entry (deferred content realized repeatedly
+/// re-registers). Each instance of a <see cref="Data.DataTemplate"/> has its own scope, attached to its root widget.
 /// </remarks>
 public sealed class NameScope
 {
@@ -80,6 +81,6 @@ public sealed class NameScope
     public static void RegisterXamlName(object element, object? root, string name)
     {
         ArgumentNullException.ThrowIfNull(element);
-        GetOrCreateNameScope(root ?? element).Register(name, element);
+        (TemplateBuild.ScopeFor(root) ?? GetOrCreateNameScope(root ?? element)).Register(name, element);
     }
 }

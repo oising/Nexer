@@ -1,0 +1,84 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using Nexer.Ui.Controls;
+using Nexer.Ui.Data;
+using Nexer.Ui.Markup;
+using Nexer.Ui.Testing;
+using Nexer.Ui.Xaml.Tests.Views;
+using Nexer.Xaml;
+
+namespace Nexer.Ui.Xaml.Tests;
+
+/// <summary>Upper-cases strings (a resource used inside a template).</summary>
+public sealed class UpperConverter : IValueConverter
+{
+    /// <inheritdoc/>
+    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value?.ToString()?.ToUpper(culture);
+
+    /// <inheritdoc/>
+    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => BindingOperations.DoNothing;
+}
+
+/// <summary>The same document through the Cecil build step and the SRE loader.</summary>
+public class DataTemplateTests
+{
+    private static string ProjectDirectory([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
+
+    private static TemplateWindow Create(bool compiled)
+    {
+        if (compiled) return new TemplateWindow();
+        var window = new TemplateWindow(false);
+        XamlLoader.Load(File.ReadAllText(Path.Combine(ProjectDirectory(), "Views", "TemplateWindow.xaml")), window);
+        return window;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TemplatesResolveResourcesNamesAndHandlers(bool compiled)
+    {
+        var window = Create(compiled);
+        var vm = new E2EViewModel { Name = "Vm" };
+        vm.People.Add(new E2EPerson { Name = "Ann" });
+        vm.People.Add(new E2EPerson { Name = "Bob" });
+        window.DataContext = vm;
+        var app = new Application { ConfirmExit = false };
+        app.Windows.Add(window);
+        var d = new UiDriver(app);
+
+        // Converter from the window's resources, MaxWidth, ElementName in the row and in the window, ancestor data context.
+        Assert.Equal("ANN   ANN   cap   Vm", d.Row(3, 1, 28).TrimEnd());
+        Assert.Equal("BOB   BOB   cap   Vm", d.Row(4, 1, 28).TrimEnd());
+        Assert.Equal(" ANN", d.Row(8, 1, 28).TrimEnd());
+        Assert.Equal("  one", d.Row(13, 1, 28).TrimEnd());
+
+        vm.People[0].Name = "Anabel";
+        d.Pump();
+        Assert.Equal("ANAB  ANABEL", d.Row(3, 1, 12));
+
+        // Names of a template belong to each instance, not to the window.
+        Assert.Null(NameScope.FindName(window, "RowName"));
+        var row = NameScope.FindName<List>(window, "Shared")!.ItemTemplate!.Build();
+        Assert.Same(row.Children[0], NameScope.FindName(row, "RowName"));
+
+        Assert.IsType<Button>(row.Children[4]).Dispatch();
+        Assert.Equal(1, window.Clicks);
+    }
+
+    [Fact]
+    public void ComponentsInTemplatesKeepTheirOwnNamesAndMnemonics()
+    {
+        var template = new DataTemplate(() =>
+        {
+            var root = new Widget();
+            var component = new CompiledPart();
+            root.Children.Add(component);
+            return root;
+        });
+
+        var part = Assert.IsType<CompiledPart>(template.Build().Children[0]);
+
+        Assert.Equal("Go", part.Caption.Text);
+        Assert.True(part.Caption.Mnemonic.HasShortcut);
+    }
+}

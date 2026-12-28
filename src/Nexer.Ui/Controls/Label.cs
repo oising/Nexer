@@ -11,6 +11,7 @@ namespace Nexer.Ui.Controls;
 public class Label : Widget
 {
     private MnemonicString mnemonic = new("");
+    private string source = "";
 
     /// <summary>Creates an empty label.</summary>
     public Label()
@@ -26,23 +27,67 @@ public class Label : Widget
         get => mnemonic.RawLabel;
         set
         {
-            mnemonic = new MnemonicString(value ?? "");
-            Width = TextMetrics.Width(mnemonic.RawLabel);
-            OnPropertyChanged();
+            source = value ?? "";
+            Parse();
         }
     }
+
+    private void Parse()
+    {
+        mnemonic = useMnemonic ? new MnemonicString(source) : MnemonicString.Literal(source);
+        FitWidth();
+        OnPropertyChanged(nameof(Text));
+    }
+
+    private void FitWidth()
+    {
+        int width = TextMetrics.Width(mnemonic.RawLabel);
+        Width = maxWidth > 0 ? Math.Min(width, maxWidth) : width;
+    }
+
+    /// <summary>
+    /// Whether <c>&amp;</c> in <see cref="Text"/> marks a mnemonic. Default true, except for labels created by a
+    /// <see cref="Data.DataTemplate"/>, which show the text as is.
+    /// </summary>
+    public bool UseMnemonic
+    {
+        get => useMnemonic;
+        set
+        {
+            if (!SetProperty(ref useMnemonic, value)) return;
+            if (source.Contains('&', StringComparison.Ordinal)) Parse();
+        }
+    }
+
+    private bool useMnemonic = !Markup.TemplateBuild.IsActive;
+
+    /// <summary>The largest width <see cref="Text"/> gives the label (longer text is cut); 0 (default) means no limit.</summary>
+    public int MaxWidth
+    {
+        get => maxWidth;
+        set
+        {
+            if (!SetProperty(ref maxWidth, value)) return;
+            if (source.Length > 0) FitWidth();
+        }
+    }
+
+    private int maxWidth;
 
     /// <summary>The parsed mnemonic.</summary>
     public MnemonicString Mnemonic => mnemonic;
 
-    /// <summary>Theme key for the text colour (default <c>"tlabel"</c>).</summary>
+    /// <summary>
+    /// Theme key for the text colour (default <c>"tlabel"</c>; in a <see cref="Data.DataTemplate"/> a label whose key is
+    /// not set uses the row's colours).
+    /// </summary>
     public string ColorKey
     {
-        get => colorKey;
+        get => colorKey ?? "tlabel";
         set => SetProperty(ref colorKey, value);
     }
 
-    private string colorKey = "tlabel";
+    private string? colorKey;
 
     /// <summary>When true (default) the label keeps the background already drawn beneath it.</summary>
     public bool MatchWindowBackground
@@ -92,7 +137,7 @@ public class Label : Widget
     /// <inheritdoc/>
     protected internal override void Draw(DrawContext context)
     {
-        var color = GetColor(ColorKey);
+        var color = colorKey is null && RowStyle is { } rowStyle ? rowStyle : GetColor(ColorKey);
         var mnemonicColor = GetColor("tlabel.mnemonic");
         if (MatchWindowBackground)
         {

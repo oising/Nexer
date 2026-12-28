@@ -1,4 +1,5 @@
 // Ported from Jexer bits/MnemonicString.java (MIT, © Autumn Lamonte).
+using System.Diagnostics;
 using System.Text;
 
 namespace Nexer.Ui;
@@ -57,6 +58,15 @@ public sealed class MnemonicString
 
         RawLabel = sb.ToString();
     }
+
+    private MnemonicString(string rawLabel, bool literal)
+    {
+        Debug.Assert(literal, "Use the public constructor to parse markers.");
+        RawLabel = rawLabel;
+    }
+
+    /// <summary>Creates a label without a mnemonic that shows <paramref name="text"/> as is, ampersands included.</summary>
+    internal static MnemonicString Literal(string text) => new(text, true);
 
     /// <summary>The mnemonic character, or <c>default</c> when there is none.</summary>
     public Rune Shortcut { get; }

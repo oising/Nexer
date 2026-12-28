@@ -43,6 +43,27 @@ public class GeneratorTests
     }
 
     [Fact]
+    public void GeneratesNoFieldsForNamesInDataTemplates()
+    {
+        var (output, diagnostics, generated) = Run(CodeBehind, $"""
+            <Window {Ns} x:Class='App.MainView' xmlns:n='https://nexer.dev/ui' xmlns:b='clr-namespace:Nexer.Xaml.Fixtures.Binding;assembly=Nexer.Xaml.Fixtures'>
+              <Label x:Name='Before' />
+              <b:BindingHost x:Name='Host'>
+                <b:BindingHost.ItemTemplate>
+                  <n:DataTemplate><n:Widget x:Name='RowRoot'><n:Label x:Name='RowLabel' /></n:Widget></n:DataTemplate>
+                </b:BindingHost.ItemTemplate>
+              </b:BindingHost>
+            </Window>
+            """);
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(output.GetDiagnostics(TestContext.Current.CancellationToken).Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Contains(" Before = default!;", generated);
+        Assert.Contains(" Host = default!;", generated);
+        Assert.DoesNotContain("Row", generated);
+    }
+
+    [Fact]
     public void IgnoresBindingsAndDataType()
     {
         var (output, diagnostics, generated) = Run(CodeBehind, $$$"""

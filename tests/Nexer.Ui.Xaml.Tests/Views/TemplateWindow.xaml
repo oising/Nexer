@@ -1,0 +1,34 @@
+<Window xmlns="https://nexer.dev/ui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Nexer.Ui.Xaml.Tests"
+        x:Class="Nexer.Ui.Xaml.Tests.Views.TemplateWindow"
+        x:DataType="local:E2EViewModel"
+        Title="Templates" Bounds="0,0,60,20">
+  <Window.Resources>
+    <local:UpperConverter x:Key="Upper" />
+    <DataTemplate x:Key="PersonRow" x:DataType="local:E2EPerson">
+      <Widget Height="1">
+        <Label x:Name="RowName" Text="{Binding Name, Converter={StaticResource Upper}}" MaxWidth="4" />
+        <Label X="6" Text="{Binding Text, ElementName=RowName}" />
+        <Label X="12" Text="{Binding Text, ElementName=Caption}" />
+        <Label X="18" Text="{Binding ((local:E2EViewModel)DataContext).Name, RelativeSource={RelativeSource AncestorType=List}}" />
+        <Button X="30" Text="Go" Click="OnGo" />
+      </Widget>
+    </DataTemplate>
+  </Window.Resources>
+  <Label x:Name="Caption" Text="cap" />
+  <List x:Name="Shared" Y="1" Width="29" Height="4" ItemsSource="{Binding People}" ItemTemplate="{StaticResource PersonRow}" />
+  <List x:Name="Inferred" Y="6" Width="29" Height="4" ItemsSource="{Binding People}">
+    <List.ItemTemplate>
+      <DataTemplate>
+        <Label X="1" Text="{Binding Name, Converter={StaticResource Upper}}" />
+      </DataTemplate>
+    </List.ItemTemplate>
+  </List>
+  <List x:Name="Strings" Y="11" Width="29" Height="3">
+    <List.ItemTemplate>
+      <DataTemplate x:DataType="x:String"><Label X="2" Text="{Binding}" /></DataTemplate>
+    </List.ItemTemplate>
+    <x:String>one</x:String>
+  </List>
+</Window>

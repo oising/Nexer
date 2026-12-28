@@ -39,6 +39,9 @@ public class BindingHost : UiWidget
     /// <summary>A per-item binding returning an item's children.</summary>
     public IBinding? ChildrenBinding { get; set; }
 
+    /// <summary>A template for the items of <see cref="ItemsSource"/>.</summary>
+    public DataTemplate? ItemTemplate { get; set; }
+
     /// <summary>Deferred content: the x:DataType scope restarts inside.</summary>
     [DeferredContent]
     public object? Template { get; set; }

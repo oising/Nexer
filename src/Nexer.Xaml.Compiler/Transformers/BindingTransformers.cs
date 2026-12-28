@@ -26,7 +26,9 @@ internal sealed class NexerBindingTypes
         IBinding = Data("IBinding");
         BindsTwoWayByDefault = Data("BindsTwoWayByDefaultAttribute");
         BindingOperations = Data("BindingOperations");
+        DataTemplate = Data("DataTemplate");
         Widget = ts.GetType("Nexer.Ui.Widget");
+        Window = ts.GetType("Nexer.Ui.Window");
         Object = ts.GetType("System.Object");
         String = ts.GetType("System.String");
         Int32 = ts.GetType("System.Int32");
@@ -57,7 +59,12 @@ internal sealed class NexerBindingTypes
 
     public IXamlType BindingOperations { get; }
 
+    /// <summary><c>DataTemplate</c>: its content is bound to an item, typed by the template's <c>x:DataType</c>.</summary>
+    public IXamlType DataTemplate { get; }
+
     public IXamlType Widget { get; }
+
+    public IXamlType Window { get; }
 
     public IXamlType Object { get; }
 
@@ -432,6 +439,11 @@ internal sealed class BindingAssignmentTransformer(NexerBindingState state) : IX
                 "A {Binding} can only be assigned to a property.", node);
         }
 
+        if (node is XamlAstObjectNode template && types.DataTemplate.Equals(template.Type.GetClrType()))
+        {
+            return TransformDataTemplate(context, types, template);
+        }
+
         if (node is not XamlAstXamlPropertyValueNode value
             || !value.Values.Any(v => v is XamlAstObjectNode o && state.Bindings.ContainsKey(o)))
         {
@@ -499,6 +511,37 @@ internal sealed class BindingAssignmentTransformer(NexerBindingState state) : IX
         state.TrackAccess(clrProperty.Setter!.DeclaringType);
         state.TrackAccess(clrProperty.PropertyType);
         return new XamlPropertyAssignmentNode(value, property, [new NexerBindingSetter(types, targetType, clrProperty)], [bindingNode]);
+    }
+
+    /// <summary>
+    /// Checks the content of a <c>DataTemplate</c> and, without an <c>x:DataType</c>, infers the item type from the
+    /// <c>ItemsSource</c> binding of the element whose property the template is assigned to. Runs before the content is
+    /// visited, so <see cref="FindDataType"/> sees the inferred type.
+    /// </summary>
+    private IXamlAstNode TransformDataTemplate(AstTransformationContext context, NexerBindingTypes types, XamlAstObjectNode template)
+    {
+        var values = template.Children.OfType<XamlAstXamlPropertyValueNode>()
+            .Where(p => p.Property.GetClrProperty().Name == "Content").SelectMany(p => p.Values).ToList();
+        var rootType = values is [XamlAstObjectNode root] ? root.Type.GetClrType() : null;
+        if (rootType is null || !types.Widget.IsAssignableFrom(rootType) || types.Window.IsAssignableFrom(rootType))
+        {
+            return BindingSyntaxTransformer.Error(context, NexerXamlDiagnosticCodes.InvalidDataTemplate,
+                "The content of a DataTemplate must be a single widget (not a window).", template);
+        }
+
+        if (!state.DataTypes.ContainsKey(template)
+            && context.ParentNodes().Take(2).ToList() is [XamlAstXamlPropertyValueNode property, XamlAstObjectNode owner]
+            && owner.Type.GetClrType() is var ownerType
+            && ownerType.GetAllProperties().FirstOrDefault(p => p.Name == property.Property.GetClrProperty().Name) is { } clrProperty
+            && clrProperty.PropertyType.Equals(types.DataTemplate)
+            && FindItemsSourceBinding(owner) is ({ } itemsSpec, { } itemsNode)
+            && Resolve(context, types, itemsSpec, ownerType, itemsNode)
+            && GetElementType(types, itemsSpec.LeafType!) is { } itemType)
+        {
+            state.DataTypes[template] = itemType;
+        }
+
+        return template;
     }
 
     /// <summary>Properties typed to hold a binding (IBinding, CompiledBinding) receive the binding itself, evaluated per item.</summary>
@@ -610,7 +653,7 @@ internal sealed class BindingAssignmentTransformer(NexerBindingState state) : IX
                 {
                     spec.Failed = true;
                     BindingSyntaxTransformer.Error(context, NexerXamlDiagnosticCodes.MissingDataType,
-                        $"Cannot compile the binding '{spec.Path}': no x:DataType is in scope. Set x:DataType on this element or an ancestor, or DataType on the binding.", node);
+                        $"Cannot compile the binding '{spec.Path}': no x:DataType is in scope. Set x:DataType on this element or an ancestor (inside a DataTemplate: on the template), or DataType on the binding.", node);
                     return false;
                 }
 
@@ -621,21 +664,33 @@ internal sealed class BindingAssignmentTransformer(NexerBindingState state) : IX
         return NexerBindingPathParser.TryResolve(context, types, state, spec, sourceType, node);
     }
 
-    /// <summary>The nearest x:DataType, not crossing into the parent of [DeferredContent] (templates start a new scope).</summary>
+    /// <summary>
+    /// The nearest x:DataType, not crossing into the parent of [DeferredContent] (templates start a new scope). The type
+    /// of a DataTemplate describes its content, so it is the one owner of deferred content that is looked at.
+    /// </summary>
     private IXamlType? FindDataType(AstTransformationContext context)
     {
         var deferred = context.Configuration.TypeMappings.DeferredContentPropertyAttributes;
+        var leavingDeferred = false;
         foreach (var parent in context.ParentNodes())
         {
-            if (parent is XamlAstObjectNode o && state.DataTypes.TryGetValue(o, out var type))
+            if (parent is XamlAstObjectNode o)
             {
-                return type;
+                if (leavingDeferred && !state.Types!.DataTemplate.Equals(o.Type.GetClrType()))
+                {
+                    return null;
+                }
+
+                if (state.DataTypes.TryGetValue(o, out var type) || leavingDeferred)
+                {
+                    return type;
+                }
             }
 
             if (parent is XamlAstXamlPropertyValueNode { Property: XamlAstClrProperty clr }
                 && clr.CustomAttributes.Any(a => deferred.Any(d => d.Equals(a.Type))))
             {
-                return null;
+                leavingDeferred = true;
             }
         }
 

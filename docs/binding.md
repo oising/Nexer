@@ -105,6 +105,31 @@ and a target property with a public getter (NXAML0106).
 inferred from a sibling `ItemsSource="{Binding …}"` whose type implements `IEnumerable<T>` (or is `T[]`), in either
 attribute order; otherwise give `DataType=`. Per-item bindings cannot use `ElementName`/`RelativeSource`.
 
+**Data templates.** `List.ItemTemplate` shows each item as widgets instead of one string:
+
+```xml
+<List ItemsSource="{Binding People}" SelectedItem="{Binding Selected}" Width="40" Height="10">
+  <List.ItemTemplate>
+    <DataTemplate>                                          <!-- item type inferred from ItemsSource -->
+      <Widget Height="1">
+        <Label Text="{Binding Name}" MaxWidth="20" />
+        <Label X="22" Text="{Binding Age}" />
+      </Widget>
+    </DataTemplate>
+  </List.ItemTemplate>
+</List>
+```
+
+- The content is exactly one widget, and not a `Window` (NXAML0110). Its `DataContext` is the item.
+- The item type is the nearest `x:DataType` inside the template, then the one on the `DataTemplate`, then the item type
+  of an `ItemsSource="{Binding …}"` on the element that has the template. The `x:DataType` of the surrounding document
+  never applies. A template in `Resources` always needs its own:
+  `<DataTemplate x:Key="PersonRow" x:DataType="local:Person">`, used as `ItemTemplate="{StaticResource PersonRow}"`.
+- `{StaticResource}` and `ElementName` can refer to the surrounding document. For its view model, use
+  `{Binding ((local:MainViewModel)DataContext).Title, RelativeSource={RelativeSource AncestorType=List}}`.
+- Each row has its own names, so `ElementName` finds the widget of the same row first.
+- In code: `list.ItemTemplate = new DataTemplate(() => { … return widget; })`, with `BindingOperations.Bind`.
+
 **Commands.** `Command` on `Button`, `CheckBox`, `Label`, `MenuItem` and `StatusKey` is an
 `System.Windows.Input.ICommand?`, so it can be bound (`Command="{Binding SaveCommand}"`) together with
 `CommandParameter`. A literal such as `Command="Exit"` or `Command="Open"` still compiles, into `Command.Parse(text)`
@@ -167,6 +192,13 @@ Implemented by `BindingExpression` (`src\Nexer.Ui\Data\BindingExpression.cs`).
   item; `List.SelectedText` and `TreeView.SelectedTreeItem` give the displayed text / tree node. While attached,
   `List` and `TreeView` also refresh an item's text when the item raises `PropertyChanged` for the first segment of
   `DisplayMemberBinding` (e.g. renaming a person updates the list).
+- **Item templates**: `List` creates widgets only for the rows that are visible and reuses them as it scrolls, so
+  **a row's state must come from bindings**: anything else set on its widgets carries over to the next item, and a
+  `OneWayToSource` binding would write one item's value into another. Item changes update rows through ordinary bindings,
+  including nested paths. Every row is as high as the template root's `Height` (at least 1). A root without a `Width`
+  fills the row. Rows are display only: they take no focus, keys or clicks, and selecting, activating and scrolling
+  work as for text. `Label`s without a `ColorKey` use the list's colours, and the selected row is recoloured as a whole.
+  `DisplayMemberBinding` may also be set; it still gives `Items` and `SelectedText`. A null item is a blank row.
 - **Commands**: while attached, a control subscribes to `CanExecuteChanged`; its effective enabled state is
   `Enabled && CanExecute(CommandParameter)` (re-queried when `CommandParameter` changes), so a disabled button is
   drawn disabled and ignores Enter, clicks and its mnemonic. With CommunityToolkit.Mvvm, use
@@ -207,6 +239,7 @@ Namespace `Nexer.Ui.Data` (XAML: `https://nexer.dev/ui`, no prefix needed).
 | `CompiledBinding : IBinding` | ctors `()`, `(CompiledBindingPath)`; `Path`, `Mode`, `Converter`, `ConverterParameter`, `StringFormat`, `FallbackValue`, `TargetNullValue` (both default `UnsetValue`), `UpdateSourceTrigger`, `ValidatesOnExceptions`, `ValidatesOnNotifyDataErrors`. |
 | `BindingExtension` | XAML syntax only (rewritten by the compiler). ctors `()`, `(string path)`; the properties in [XAML syntax](#xaml-syntax). |
 | `RelativeSource` | Compile-time only, inside `{Binding}`. ctors `()`, `(RelativeSourceMode)`; `Mode`, `AncestorType`, `AncestorLevel = 1`. |
+| `DataTemplate` | ctors `()`, `(Func<Widget> factory)`; `Content` (the deferred XAML content), `Build()` → a new `Widget` with its own name scope. |
 | `BindingOperations` | `UnsetValue`, `DoNothing`; `Bind(Widget target, string propertyName, Func<object, object?>? targetGetter, Action<object, object?> targetSetter, Type targetType, IBinding binding)` (+ overload without the getter) → `BindingExpression`; `GetBindingExpression(Widget, string)`, `GetBindingExpressions(Widget)`, `ClearBinding(Widget, string)`, `ClearAllBindings(Widget)`, `Evaluate(IBinding, object? source, Type targetType)` (one-shot, used for per-item bindings). |
 | `BindingExpression : IDisposable` | `Target`, `TargetProperty`, `TargetType`, `Binding`, `EffectiveMode`, `DataItem`, `HasError`, `IsDisposed`, `UpdateTarget()`, `UpdateSource()`, `Dispose()`. |
 | `ValidationError` | `record (object? ErrorContent, Exception? Exception, BindingExpression? BindingExpression)` |
@@ -232,14 +265,16 @@ Compile-time diagnostics (errors unless noted); `NXAML0101`–`NXAML0149` are re
 | NXAML0107 | Unknown `ElementName` |
 | NXAML0108 | Invalid `RelativeSource` (bad mode, missing or non-`Widget` `AncestorType`, combined with `ElementName`). Outside `{Binding}`, `{RelativeSource}` fails with NXAML0001. |
 | NXAML0109 | Invalid path syntax, unresolvable type in a cast/attached segment, impossible cast |
+| NXAML0110 | Invalid `DataTemplate` content (not exactly one widget, or a `Window`) |
 
 ## Limitations
 
-- No `MultiBinding`, `PriorityBinding`, reflection (untyped) bindings, data templates (items render as text), styles
-  or triggers.
+- No `MultiBinding`, `PriorityBinding`, reflection (untyped) bindings, styles or triggers.
+- Data templates: `List` only (`ComboBox` and `TreeView` items render as text). No input inside rows, template
+  selectors, implicit templates by type or variable row heights.
 - Paths cannot call methods or use multi-argument indexers.
 - `UpdateSourceTrigger=LostFocus` is only honoured by `Field`; other widgets update on every change.
-- Item text refresh on item `PropertyChanged` covers `List` and `TreeView`, and only the first segment of
+- Without a template, item text refresh on item `PropertyChanged` covers `List` and `TreeView`, and only the first segment of
   `DisplayMemberBinding` (`{Binding Address.City}` refreshes when the item raises `Address`, not when the address
   raises `City`). `ComboBox`'s edit text does not follow item changes; reset `ItemsSource` or raise a collection
   `Reset` to refresh.

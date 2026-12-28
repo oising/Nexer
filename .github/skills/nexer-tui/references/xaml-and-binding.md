@@ -91,6 +91,25 @@ Primitive literals: `<x:String>`, `<x:Int32>`, `<x:Boolean>` etc. are available 
   targetType, object? parameter, CultureInfo culture)`; return `BindingOperations.UnsetValue` (fallback / skip
   source) or `BindingOperations.DoNothing`.
 
+## Data templates (`List` only)
+
+```xml
+<List ItemsSource="{Binding Jobs}" SelectedItem="{Binding Selected}" Width="50" Height="10">
+  <List.ItemTemplate>
+    <DataTemplate>                                 <!-- type inferred; in Resources add x:DataType="vm:Job" -->
+      <Widget Height="1">                          <!-- exactly one root widget; Height = row height -->
+        <Label Text="{Binding Name}" MaxWidth="20" />
+        <ProgressBar X="22" Width="12" Value="{Binding Percent}" />
+      </Widget>
+    </DataTemplate>
+  </List.ItemTemplate>
+</List>
+```
+
+- Rows are display only (no focus, clicks or typing) and are reused while scrolling, so bind all row state.
+- Use `MaxWidth` for text columns: `Text` sets a label's `Width`.
+- The surrounding view model: `{Binding ((vm:Main)DataContext).Title, RelativeSource={RelativeSource AncestorType=List}}`.
+
 ## View-model patterns
 
 Use [CommunityToolkit.Mvvm](https://learn.microsoft.com/dotnet/communitytoolkit/mvvm/)
