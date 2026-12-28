@@ -36,6 +36,8 @@ public readonly record struct TerminalCell
 public sealed class TerminalLine
 {
     private TerminalCell[] cells;
+    private bool wrapped;
+    private int wrapPadding;
 
     public TerminalLine(int columns, CellStyle style = default)
     {
@@ -44,7 +46,75 @@ public sealed class TerminalLine
     }
 
     public int Length => cells.Length;
-    public bool Wrapped { get; set; }
+
+    public bool Wrapped
+    {
+        get => wrapped;
+        set
+        {
+            wrapped = value;
+            wrapPadding = 0;
+        }
+    }
+
+    /// <summary>
+    /// Marks the line as continuing on the next row with its last <paramref name="padding"/> cells unused, for example
+    /// because a wide character did not fit. They are not part of the text.
+    /// </summary>
+    internal void MarkWrapped(int padding)
+    {
+        wrapped = true;
+        wrapPadding = padding;
+    }
+
+    /// <summary>Cells that hold text: all of them, less the padding of a wrapped line that is still blank.</summary>
+    internal int ContentLength
+    {
+        get
+        {
+            int length = Math.Max(0, cells.Length - wrapPadding);
+            for (int i = length; i < cells.Length; i++)
+            {
+                if (!cells[i].IsBlank) return cells.Length;
+            }
+
+            return length;
+        }
+    }
+
+    /// <summary>Length without the trailing blanks that look like the last cell.</summary>
+    internal int TrimmedLength
+    {
+        get
+        {
+            var tail = cells[^1].Style;
+            int length = cells.Length;
+            while (length > 0 && cells[length - 1].IsBlank && BlanksLookAlike(cells[length - 1].Style, tail)) length--;
+            return length;
+        }
+    }
+
+    internal static bool LooksDefault(CellStyle style) => BlanksLookAlike(style, default);
+
+    // The foreground of a blank shows only through these attributes.
+    private static bool BlanksLookAlike(CellStyle a, CellStyle b)
+    {
+        const CellStyleFlags Visible = CellStyleFlags.Underline | CellStyleFlags.Inverse | CellStyleFlags.Strike;
+        return a.Background == b.Background && (a.Flags & Visible) == (b.Flags & Visible) &&
+            ((a.Flags & Visible) == 0 || a.Foreground == b.Foreground);
+    }
+
+    internal void CopyCells(ReadOnlySpan<TerminalCell> source) => source.CopyTo(cells);
+
+    /// <summary>Changes the width of a line whose text fits it, extending a coloured tail.</summary>
+    internal void Fit(int columns)
+    {
+        int old = cells.Length;
+        if (columns == old) return;
+        var tail = cells[^1].Style;
+        Array.Resize(ref cells, columns);
+        if (columns > old && !LooksDefault(tail)) Array.Fill(cells, TerminalCell.Blank(tail), old, columns - old);
+    }
 
     public ref TerminalCell this[int column] => ref cells[column];
 
@@ -59,6 +129,10 @@ public sealed class TerminalLine
         {
             if (columns > 0 && cells[columns - 1].IsWide) cells[columns - 1] = default;
             Wrapped = false;
+        }
+        else if (wrapped)
+        {
+            wrapPadding += columns - old;
         }
     }
 
@@ -122,7 +196,8 @@ public sealed class TerminalLine
     {
         if (cells.Length != other.cells.Length) cells = new TerminalCell[other.cells.Length];
         other.cells.CopyTo(cells, 0);
-        Wrapped = other.Wrapped;
+        wrapped = other.wrapped;
+        wrapPadding = other.wrapPadding;
     }
 
     // A boundary at `column` must not cut a wide pair: the surviving half becomes a default blank (as CellSurface does).
@@ -156,7 +231,7 @@ public sealed class TerminalLine
 /// A screen of <see cref="Rows"/> × <see cref="Columns"/> lines, optionally feeding lines scrolled off the top
 /// into a bounded scrollback ring.
 /// </summary>
-public sealed class TerminalBuffer
+public sealed partial class TerminalBuffer
 {
     private TerminalLine[] lines;
     private readonly TerminalLine?[] history;
@@ -208,17 +283,33 @@ public sealed class TerminalBuffer
 
     public void Clear(CellStyle style)
     {
+        EndWrapInto(0);
         foreach (var line in lines) line.Clear(style);
+    }
+
+    /// <summary>
+    /// Ends the soft wrap leading into <paramref name="row"/>, whose text no longer continues the line above it.
+    /// </summary>
+    internal void EndWrapInto(int row)
+    {
+        if (row > 0) lines[row - 1].Wrapped = false;
+        else if (historyCount > 0) GetScrollback(historyCount - 1).Wrapped = false;
     }
 
     /// <summary>
     /// Scrolls rows <paramref name="top"/>..<paramref name="bottom"/> up. Lines leaving row 0 go to scrollback
     /// when <paramref name="keepHistory"/> is set.
     /// </summary>
-    public void ScrollUp(int top, int bottom, int count, CellStyle style, bool keepHistory = false)
+    public void ScrollUp(int top, int bottom, int count, CellStyle style, bool keepHistory = false) =>
+        ScrollUp(top, bottom, count, style, keepHistory, wrapping: false);
+
+    /// <param name="wrapping">The scroll makes room for the continuation of the bottom row.</param>
+    internal void ScrollUp(int top, int bottom, int count, CellStyle style, bool keepHistory, bool wrapping)
     {
         if (top < 0 || bottom >= Rows || top > bottom || count <= 0) return;
         count = Math.Min(count, bottom - top + 1);
+        if (top > 0 || !keepHistory) EndWrapInto(top);
+        if (!wrapping) lines[bottom].Wrapped = false;
         for (int n = 0; n < count; n++)
         {
             var leaving = lines[top];
@@ -243,6 +334,7 @@ public sealed class TerminalBuffer
     {
         if (top < 0 || bottom >= Rows || top > bottom || count <= 0) return;
         count = Math.Min(count, bottom - top + 1);
+        EndWrapInto(top);
         for (int n = 0; n < count; n++)
         {
             var recycled = lines[bottom];
@@ -250,6 +342,8 @@ public sealed class TerminalBuffer
             recycled.Clear(style);
             lines[top] = recycled;
         }
+
+        lines[bottom].Wrapped = false;
     }
 
     /// <summary>
@@ -272,6 +366,7 @@ public sealed class TerminalBuffer
             for (int i = 0; i < drop; i++)
             {
                 if (history.Length > 0) PushHistory(lines[i]);
+                else DiscardedLines++;
             }
 
             lines = lines[drop..(drop + rows)];

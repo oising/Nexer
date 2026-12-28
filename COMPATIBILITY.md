@@ -109,7 +109,7 @@ rejects the entire command without partial changes.
 
 - Editing: ICH/DCH (`@`/`P`), IL/DL (`L`/`M`), REP (`b`), CHT/CBT (`I`/`Z`), IRM (`CSI 4 h`), LNM (`CSI 20 h`).
 - Screens: `?47`/`?1047`/`?1048`/`?1049` with a real alternate buffer. The primary screen keeps scrollback
-  (`ScrollbackLines`). `Resize` keeps content (no reflow) and resets margins.
+  (`ScrollbackLines`). `Resize` reflows (see below) and resets margins.
 - Character sets: G0-G3 designation, SO/SI, LS2/LS3, DEC Special Graphics; `ESC # 8` (DECALN).
 - Modes for input encoding: `?1` DECCKM, DECKPAM/DECKPNM and `?66`, mouse `?9`/`?1000`/`?1002`/`?1003`
   with `?1005`/`?1006`/`?1015` encodings, `?1004` focus, `?1007` alternate scroll, `?2004` bracketed paste,
@@ -135,8 +135,23 @@ text continuity. Instances require exclusive single-owner access, including
 callbacks; do not mutate a screen obtained by downcasting its read-only view.
 Synchronous sink/user callback failures fault that input stream; discard it.
 
+## Reflow on resize
+
+When the width changes, lines of the primary screen and its scrollback that were wrapped by autowrap are re-wrapped;
+lines ended by the application are never joined. Wide characters move whole, and the coloured blank end of a line
+stretches or shrinks instead of wrapping. The cursor and the saved cursor stay on their text. The alternate screen
+is truncated or padded, but the primary screen behind it is reflowed.
+
+- Narrowing needs more rows, so a full scrollback drops its oldest lines; widening does not bring them back.
+- With a full screen, widening pulls lines back from the scrollback. A screen with free rows at the bottom, such as a
+  cleared one, keeps its first line at the top.
+- On Windows, ConPTY lays out its own copy of the screen, does not repaint after a resize and then addresses rows
+  absolutely. Sessions on ConPTY therefore follow its layout: the screen is wrapped separately from the scrollback,
+  scrollback is never pulled back in (also when only the height grows), and a pending wrap is forgotten.
+- `ReflowOnResize = false` truncates and pads rows instead.
+
 ## Not supported
 
-Reflow on resize, left/right margins (DECSLRM), DECCOLM 132-column switching, double-width/height lines,
+Left/right margins (DECSLRM), DECCOLM 132-column switching, double-width/height lines,
 VT52 mode, national replacement character sets, printer controls, sixel/iTerm2 images, and OSC 8 hyperlinks
 (parsed and ignored).

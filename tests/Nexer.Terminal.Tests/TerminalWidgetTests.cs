@@ -467,6 +467,84 @@ public class TerminalWidgetTests
         Assert.False(driver.Style(1, 5).Flags.HasFlag(CellStyleFlags.Inverse));
     });
 
+    private static (UiDriver Driver, TerminalWindow Window, TerminalSession Session, FakeChild Child) CreateNarrow()
+    {
+        var child = new FakeChild();
+        var session = new TerminalSession(child.Connection, 38, 8);
+        session.Start();
+        var window = new TerminalWindow(session, "Shell") { Centered = false, X = 0, Y = 0, Width = 40, Height = 10 };
+        var app = new Application();
+        app.Windows.Add(window);
+        return (new UiDriver(app, 60, 20), window, session, child);
+    }
+
+    [Fact]
+    public void ScrolledBackViewAndSelectionStayOnTheirTextWhenReflowed() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow();
+        using var _ = child;
+        using var __ = session;
+        string text = string.Join("\r\n", Enumerable.Range(10, 20).Select(i => $"L{i} " + new string('x', 30)));
+        await ShowAsync(driver, session, child, text, "L29");
+        window.Terminal.ScrollOffset = 8;
+        driver.Pump();
+        Assert.Equal("L14", driver.Row(2, 1, 3));
+        driver.Drag(1, 3, 3, 3);
+        Assert.Equal("L15", window.Terminal.SelectedText);
+
+        window.Width = 22; // 20 columns: every line takes two rows
+        driver.Pump();
+        Assert.Equal("L14", driver.Row(2, 1, 3));
+        Assert.Equal("L15", driver.Row(4, 1, 3));
+        Assert.True(driver.Style(1, 4).Flags.HasFlag(CellStyleFlags.Inverse));
+        Assert.True(driver.Style(3, 4).Flags.HasFlag(CellStyleFlags.Inverse));
+        Assert.False(driver.Style(4, 4).Flags.HasFlag(CellStyleFlags.Inverse));
+
+        window.Width = 40;
+        driver.Pump();
+        Assert.Equal("L14", driver.Row(2, 1, 3));
+        Assert.True(driver.Style(1, 3).Flags.HasFlag(CellStyleFlags.Inverse));
+        Assert.Equal(8, window.Terminal.ScrollOffset);
+    });
+
+    [Fact]
+    public void FollowingViewKeepsFollowingWhenReflowed() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow();
+        using var _ = child;
+        using var __ = session;
+        await ShowAsync(driver, session, child, string.Concat(Enumerable.Repeat("0123456789", 30)) + "end", "end");
+        window.Width = 22;
+        driver.Pump();
+        Assert.Equal(0, window.Terminal.ScrollOffset);
+        Assert.Contains("end", driver.Text());
+    });
+
+    [Fact]
+    public void ReflowOutsideTheControlClearsTheSelection() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow();
+        using var _ = child;
+        using var __ = session;
+        await ShowAsync(driver, session, child, "hello world", "world");
+        driver.Drag(1, 2, 5, 2);
+        Assert.Equal("hello", window.Terminal.SelectedText);
+        session.Resize(20, 8);
+        driver.Pump();
+        Assert.Equal(string.Empty, window.Terminal.SelectedText);
+    });
+
+    [Fact]
+    public void SelectionAcrossAWideCharacterWrapHasNoPaddingSpace() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow();
+        using var _ = child;
+        using var __ = session;
+        await ShowAsync(driver, session, child, new string('a', 37) + "中b", "中b");
+        driver.Drag(37, 2, 3, 3);
+        Assert.Equal("a中b", window.Terminal.SelectedText);
+    });
+
     [Fact]
     public void SelectionDragReleasedOverTheCloseBoxDoesNotCloseTheWindow() => UiThread.Run(async () =>
     {

@@ -1,0 +1,283 @@
+using System.Text;
+using Nexer.Core;
+using Nexer.Terminal.Emulation;
+
+namespace Nexer.Terminal.Tests;
+
+public class ReflowTests
+{
+    private static VtEmulator Create(int columns, int rows, string text, int scrollback = 1000, bool conPty = false)
+    {
+        var vt = new VtEmulator(columns, rows, new VtEmulatorOptions { ScrollbackLines = scrollback })
+        {
+            MatchConPtyLayout = conPty,
+        };
+        vt.Feed(text);
+        return vt;
+    }
+
+    /// <summary>The whole text, scrollback included, with soft wraps joined and trailing spaces trimmed.</summary>
+    private static string Joined(VtEmulator vt)
+    {
+        var builder = new StringBuilder();
+        var logical = new StringBuilder();
+        var buffer = vt.Buffer;
+        for (int i = 0; i < buffer.ScrollbackCount + buffer.Rows; i++)
+        {
+            var line = buffer.GetCombined(i);
+            foreach (var cell in line.Cells[..line.ContentLength]) logical.Append(cell.Text);
+            if (line.Wrapped) continue;
+            builder.Append(logical.ToString().TrimEnd()).Append('\n');
+            logical.Clear();
+        }
+
+        return builder.ToString().TrimEnd();
+    }
+
+    private static (int, int) Cursor(VtEmulator vt) => (vt.CursorColumn, vt.CursorRow);
+
+    [Fact]
+    public void NarrowingWrapsAndWideningRestores()
+    {
+        var vt = Create(10, 4, "012345\e[31m6789\e[0m\r\nab");
+        vt.Resize(4, 4);
+        Assert.Equal("0123\n4567\n89\nab", vt.GetText());
+        Assert.Equal((2, 3), Cursor(vt));
+        Assert.Equal(TerminalColor.Indexed(1), vt.Buffer[1][2].Style.Foreground);
+        Assert.Equal(default, vt.Buffer[1][1].Style);
+        vt.Resize(10, 4);
+        Assert.Equal("0123456789\nab\n\n", vt.GetText());
+        Assert.Equal((2, 1), Cursor(vt));
+        Assert.Equal(TerminalColor.Indexed(1), vt.Buffer[0][6].Style.Foreground);
+    }
+
+    [Fact]
+    public void ReflowsAcrossTheScrollbackBoundary()
+    {
+        var vt = Create(10, 2, "0123456789abcdefghijABCDEFGHIJ\r\n$ ");
+        Assert.Equal(2, vt.Buffer.ScrollbackCount);
+        vt.Resize(15, 2);
+        Assert.Equal("fghijABCDEFGHIJ\n$", vt.GetText());
+        Assert.Equal("0123456789abcde", vt.Buffer.GetScrollback(0).ToString());
+        Assert.Equal((2, 1), Cursor(vt));
+        vt.Resize(10, 2);
+        Assert.Equal("ABCDEFGHIJ\n$", vt.GetText());
+        Assert.Equal((2, 1), Cursor(vt));
+    }
+
+    [Fact]
+    public void HardNewlinesAndBlankLinesAreKept()
+    {
+        var vt = Create(5, 6, "abcde\r\nfg\r\n\r\nhi");
+        vt.Resize(20, 6);
+        Assert.Equal("abcde\nfg\n\nhi\n\n", vt.GetText());
+        Assert.Equal((2, 3), Cursor(vt));
+    }
+
+    [Fact]
+    public void PromptSpaceBeforeTheCursorSurvives()
+    {
+        var vt = Create(10, 4, "abc $ ");
+        vt.Resize(3, 4);
+        Assert.Equal((2, 1), Cursor(vt));
+        Assert.True(vt.WrapPending);
+        vt.Feed("x");
+        vt.Resize(10, 4);
+        Assert.Equal("abc $ x", vt.GetRowText(0));
+    }
+
+    [Fact]
+    public void ColouredTailStretchesInsteadOfWrapping()
+    {
+        var blue = TerminalColor.Indexed(4);
+        var vt = Create(10, 3, "\e[44mbar\e[K\e[0m\r\nx");
+        vt.Resize(5, 3);
+        Assert.Equal("bar\nx\n", vt.GetText());
+        vt.Resize(12, 3);
+        Assert.Equal("bar\nx\n", vt.GetText());
+        Assert.Equal(blue, vt.Buffer[0][11].Style.Background);
+        vt.Resize(2, 3);
+        Assert.Equal("ba\nr\nx", vt.GetText());
+        Assert.Equal(blue, vt.Buffer[1][1].Style.Background);
+    }
+
+    [Fact]
+    public void WideCharactersAreNotSplitAndLeaveNoPaddingBehind()
+    {
+        var vt = Create(10, 6, "a中文e\u0301字");
+        vt.Resize(4, 6);
+        Assert.Equal("a中\n文e\u0301\n字\n\n\n", vt.GetText());
+        vt.Resize(3, 6);
+        Assert.Equal("a中\n文e\u0301\n字\n\n\n", vt.GetText());
+        vt.Resize(10, 6);
+        Assert.Equal("a中文e\u0301字", vt.GetRowText(0));
+
+        // The same when the emulator itself moved the character to the next row.
+        vt = Create(4, 3, "abc中");
+        vt.Resize(10, 3);
+        Assert.Equal("abc中", vt.GetRowText(0));
+        vt = Create(4, 3, "abc 中");
+        vt.Resize(10, 3);
+        Assert.Equal("abc 中", vt.GetRowText(0));
+    }
+
+    [Fact]
+    public void WidthOneClipsWideCharacters()
+    {
+        var vt = Create(4, 4, "a中b");
+        vt.Resize(1, 4);
+        Assert.Equal("a\n\nb\n", vt.GetText());
+    }
+
+    [Fact]
+    public void PendingWrapIsPreserved()
+    {
+        var vt = Create(5, 3, "abcde");
+        Assert.True(vt.WrapPending);
+        vt.Resize(8, 3);
+        Assert.False(vt.WrapPending);
+        vt.Feed("f");
+        Assert.Equal("abcdef", vt.GetRowText(0));
+
+        vt = Create(8, 3, "abcdefgh");
+        vt.Resize(4, 3);
+        Assert.True(vt.WrapPending);
+        vt.Feed("i");
+        Assert.Equal("abcd\nefgh\ni", vt.GetText());
+    }
+
+    [Fact]
+    public void SavedCursorFollowsItsText()
+    {
+        var vt = Create(10, 4, "01234567\e7\r\nx");
+        vt.Resize(5, 4);
+        vt.Feed("\e8!");
+        Assert.Equal("01234\n567!\nx\n", vt.GetText());
+    }
+
+    [Fact]
+    public void PrimaryReflowsBehindTheAlternateScreen()
+    {
+        var vt = Create(10, 4, "0123456789\r\n$ \e[?1049h\e[Hfullscreen");
+        vt.Resize(5, 4);
+        Assert.Equal("fulls\n\n\n", vt.GetText());
+        vt.Feed("\e[?1049lx");
+        Assert.Equal("01234\n56789\n$ x\n", vt.GetText());
+    }
+
+    [Theory]
+    [InlineData("\e[H\e[2J")]
+    [InlineData("\e[H\e[J")]
+    [InlineData("\e[4;5H\e[1J\e[H")]
+    public void ClearedScreenIsNotRefilledOrJoinedToHistory(string clear)
+    {
+        var vt = Create(4, 4, "abcdefghijklmnopqrstuvwxyz" + clear + "$ ");
+        int history = vt.Buffer.ScrollbackCount;
+        Assert.True(history > 0);
+        Assert.False(vt.Buffer.GetScrollback(history - 1).Wrapped);
+        vt.Resize(20, 4);
+        Assert.Equal("$\n\n\n", vt.GetText());
+        Assert.Equal((2, 0), Cursor(vt));
+    }
+
+    [Theory]
+    [InlineData("\e[2;1H\e[M", "abc\nghijkl\n\n")] // delete line
+    [InlineData("\e[2;1H\e[L", "abc\n\ndefghi\n")] // insert line
+    [InlineData("\e[2;3r\e[S", "abc\nghi\n\njkl")] // region scrolled up
+    [InlineData("\e[2;3r\e[T", "abc\n\ndef\njkl")] // region scrolled down
+    public void MovedLinesDoNotStayJoined(string change, string expected)
+    {
+        var vt = Create(3, 4, "abcdefghijkl" + change);
+        vt.Resize(12, 4);
+        Assert.Equal(expected, vt.GetText());
+    }
+
+    [Fact]
+    public void ScrollbackStaysBounded()
+    {
+        var vt = Create(10, 2, string.Join("\r\n", Enumerable.Range(0, 7).Select(i => $"{i}bcdefghij")), scrollback: 5);
+        long discarded = vt.Buffer.DiscardedLines;
+        vt.Resize(5, 2);
+        Assert.Equal(5, vt.Buffer.ScrollbackCount);
+        Assert.Equal("fghij", vt.Buffer.GetScrollback(0).ToString());
+        Assert.Equal("6bcde\nfghij", vt.GetText());
+        Assert.Equal(discarded + 7, vt.Buffer.DiscardedLines);
+        for (int i = 0; i < 10; i++) vt.Feed($"\r\n{i}");
+        Assert.Equal(5, vt.Buffer.ScrollbackCount);
+        Assert.Equal("3", vt.Buffer.GetScrollback(0).ToString());
+    }
+
+    [Fact]
+    public void WorksWithoutScrollback()
+    {
+        var vt = Create(6, 2, "abcdef\r\nghijkl", scrollback: 0);
+        vt.Resize(3, 2);
+        Assert.Equal("ghi\njkl", vt.GetText());
+        vt.Resize(6, 3);
+        Assert.Equal("ghijkl\n\n", vt.GetText());
+    }
+
+    [Fact]
+    public void TrackedPositionsFollowTheirCells()
+    {
+        var vt = Create(10, 2, "0123456789abc\r\nx\r\ny");
+        BufferPosition[] track = [new(0, 7), new(1, 2)];
+        vt.Resize(4, 3, track);
+        Assert.Equal([new(1, 3), new(3, 0)], track);
+        Assert.Equal("c", vt.Buffer.GetCombined(3)[0].Text);
+    }
+
+    [Fact]
+    public void RandomTextSurvivesAnySequenceOfSizes()
+    {
+        for (int seed = 0; seed < 60; seed++)
+        {
+            var random = new Random(seed);
+            string[] pieces = ["a", "bc", " ", "中", "e\u0301", "word ", "\r\n", "\e[4", "1mq\e[0m"];
+            var text = new StringBuilder();
+            for (int i = 0; i < 300; i++)
+            {
+                int pick = random.Next(8);
+                text.Append(pick == 7 ? pieces[7] + pieces[8] : pieces[pick]);
+            }
+
+            var vt = Create(random.Next(2, 30), random.Next(1, 12), text + "|", scrollback: 5000, conPty: seed % 2 == 1);
+            string expected = Joined(vt);
+            for (int i = 0; i < 12; i++)
+            {
+                vt.Resize(random.Next(2, 40), random.Next(1, 15));
+                Assert.Equal(expected, Joined(vt));
+                Assert.All(Enumerable.Range(0, vt.Rows), row => Assert.Equal(vt.Columns, vt.Buffer[row].Length));
+                // Right after the marker, or on it: with a wrap pending, or once ConPTY has forgotten one.
+                string at = vt.Buffer[vt.CursorRow][vt.CursorColumn].Text;
+                if (at != "|") Assert.Equal("|", vt.Buffer[vt.CursorRow][vt.CursorColumn - 1].Text);
+                _ = vt.Screen;
+            }
+        }
+    }
+
+    // Layouts recorded from the child's side of a real ConPTY (Microsoft.Windows.Console.ConPTY 1.24).
+    [Fact]
+    public void ConPtyLayoutKeepsScrollbackOutOfTheScreen()
+    {
+        string text = string.Concat(Enumerable.Range(1, 15).Select(i => $"row{i}\r\n"));
+        var vt = Create(40, 10, text + "$ ", conPty: true);
+        vt.Resize(60, 14);
+        Assert.Equal("row7", vt.GetRowText(0));
+        Assert.Equal((2, 9), Cursor(vt));
+        vt.Resize(60, 6);
+        Assert.Equal((2, 5), Cursor(vt));
+        vt.Resize(60, 10);
+        Assert.Equal((2, 5), Cursor(vt));
+    }
+
+    [Fact]
+    public void ConPtyLayoutWrapsTheScreenSeparatelyFromHistory()
+    {
+        var vt = Create(4, 2, "abcdefghijkl", conPty: true);
+        vt.Resize(6, 2);
+        Assert.Equal("efghij\nkl", vt.GetText());
+        Assert.Equal("abcd", vt.Buffer.GetScrollback(0).ToString());
+        Assert.Equal("abcdefghijkl", Joined(vt));
+    }
+}

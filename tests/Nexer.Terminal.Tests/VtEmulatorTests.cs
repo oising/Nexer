@@ -317,9 +317,9 @@ public class VtEmulatorTests
     }
 
     [Fact]
-    public void ResizeNarrowerTruncatesLines()
+    public void ResizeNarrowerTruncatesLinesWithoutReflow()
     {
-        var (vt, _) = Create();
+        var vt = new VtEmulator(10, 4, new VtEmulatorOptions { ReflowOnResize = false });
         vt.Feed("0123456789");
         vt.Resize(4, 4);
         Assert.Equal("0123", vt.GetRowText(0));

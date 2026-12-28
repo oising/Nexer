@@ -14,6 +14,12 @@ public sealed record VtEmulatorOptions
     /// <summary>Lines kept for the primary screen's scrollback. 0 disables scrollback.</summary>
     public int ScrollbackLines { get; init; } = 2000;
 
+    /// <summary>
+    /// Re-wrap soft-wrapped lines of the primary screen and its scrollback when the width changes. When off, rows are
+    /// truncated or padded instead.
+    /// </summary>
+    public bool ReflowOnResize { get; init; } = true;
+
     /// <summary>Treat East Asian ambiguous-width characters as double width.</summary>
     public bool AmbiguousIsWide { get; init; }
 

@@ -31,7 +31,7 @@ public class Terminal : Widget
     private TerminalMouseButton heldButton;
     private (int Line, int Column)? selectionAnchor, selectionEnd;
     private TerminalBuffer? selectionBuffer;
-    private long selectionDiscarded;
+    private long selectionDiscarded, selectionReflow;
     private bool selecting;
 
     public Terminal()
@@ -192,10 +192,40 @@ public class Terminal : Widget
         Detach(disposeOwned: true);
     }
 
+    // Fits the session to the control, keeping a scrolled-back view and the selection on their text.
+    private void ResizeSession()
+    {
+        if (session is not { } target || Width <= 0 || Height <= 0) return;
+        int offset = scrollOffset;
+        target.Resize(Width, Height, () =>
+        {
+            var emulator = target.Emulator;
+            SyncSelection(emulator.Buffer);
+            if (emulator.IsAlternateScreen) return [];
+            var top = new BufferPosition(Math.Max(0, emulator.Buffer.ScrollbackCount - scrollOffset), 0);
+            return selectionAnchor is { } anchor && selectionEnd is { } end
+                ? [top, new(anchor.Line, anchor.Column), new(end.Line, end.Column)]
+                : [top];
+        },
+        positions =>
+        {
+            if (positions.Length == 0) return;
+            var buffer = target.Emulator.Buffer;
+            if (offset > 0) offset = Math.Clamp(buffer.ScrollbackCount - positions[0].Line, 0, buffer.ScrollbackCount);
+            selectionDiscarded = buffer.DiscardedLines;
+            selectionReflow = buffer.ReflowGeneration;
+            if (positions.Length == 3)
+            {
+                SetSelection((positions[1].Line, positions[1].Column), (positions[2].Line, positions[2].Column));
+            }
+        });
+        if (offset != scrollOffset) ScrollOffset = offset;
+    }
+
     protected override void OnSizeChanged()
     {
         base.OnSizeChanged();
-        if (Width > 0 && Height > 0) session?.Resize(Width, Height);
+        ResizeSession();
     }
 
     protected override void Draw(DrawContext context)
@@ -210,7 +240,7 @@ public class Terminal : Widget
 
         if (Width > 0 && Height > 0 && (session.Emulator.Columns != Width || session.Emulator.Rows != Height))
         {
-            session.Resize(Width, Height);
+            ResizeSession();
         }
 
         if (!exitDelivered && session.HasExited)
@@ -462,22 +492,29 @@ public class Terminal : Widget
         {
             selectionBuffer = buffer;
             selectionDiscarded = discarded;
+            selectionReflow = buffer.ReflowGeneration;
             return;
         }
 
-        if (!ReferenceEquals(buffer, selectionBuffer))
+        // A reflow that did not go through ResizeSession moved the text to unknown positions.
+        if (!ReferenceEquals(buffer, selectionBuffer) || buffer.ReflowGeneration != selectionReflow)
         {
             ResetSelection();
             selectionBuffer = buffer;
             selectionDiscarded = discarded;
+            selectionReflow = buffer.ReflowGeneration;
             return;
         }
 
         if (discarded == selectionDiscarded) return;
         int shift = (int)Math.Min(int.MaxValue, discarded - selectionDiscarded);
         selectionDiscarded = discarded;
-        anchor = (anchor.Line - shift, anchor.Column);
-        end = (end.Line - shift, end.Column);
+        SetSelection((anchor.Line - shift, anchor.Column), (end.Line - shift, end.Column));
+    }
+
+    // Lines before the start of the history are gone: the selection is cut there, or dropped when nothing is left.
+    private void SetSelection((int Line, int Column) anchor, (int Line, int Column) end)
+    {
         if (anchor.Line < 0 && end.Line < 0)
         {
             ResetSelection();
@@ -519,7 +556,7 @@ public class Terminal : Widget
             {
                 var line = buffer.GetCombined(lineIndex);
                 int from = lineIndex == start.Value.Line ? start.Value.Column : 0;
-                int to = lineIndex == end.Value.Line ? Math.Min(end.Value.Column, line.Length - 1) : line.Length - 1;
+                int to = lineIndex == end.Value.Line ? Math.Min(end.Value.Column, line.ContentLength - 1) : line.ContentLength - 1;
                 var row = new StringBuilder();
                 for (int x = from; x <= to; x++) row.Append(line.Cells[x].Text);
                 builder.Append(line.Wrapped && lineIndex != end.Value.Line ? row.ToString() : row.ToString().TrimEnd());
@@ -604,7 +641,7 @@ public class Terminal : Widget
         IsRunning = !value.HasExited;
         ExitCode = value.ExitCode;
         scrollOffset = 0;
-        if (Width > 0 && Height > 0) value.Resize(Width, Height);
+        ResizeSession();
         // Delivered here if there is an application, otherwise by the first Draw.
         if (value.HasExited) Post(() => HandleExit(value, value.ExitCode ?? -1));
         Invalidate();
