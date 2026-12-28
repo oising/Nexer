@@ -40,6 +40,8 @@ internal sealed class FakePlatform : ITerminalPlatform
 
     public void Enter() => Add("enter");
 
+    public void RestoreInput() => Add("restore-input");
+
     public void Restore()
     {
         RestoredWhileReading |= reading;

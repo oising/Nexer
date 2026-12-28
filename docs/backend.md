@@ -79,9 +79,10 @@ processing. If startup fails part-way, the terminal is restored before the excep
 Enter: platform raw mode (Windows: VT input/output modes, quick-edit off, UTF-8 code pages;
 Unix: `cfmakeraw`), then `ESC[?1049h ESC[?25l` + mouse/focus/paste modes per options.
 Restore runs exactly once on `DisposeAsync`, `ProcessExit`, unhandled exceptions and
-SIGINT/SIGTERM/SIGHUP/SIGQUIT (`PosixSignalRegistration`; the default action still runs). It writes
-the inverse sequence (`?2026l ?2004l ?1004l ?1006l ?1003l ?1002l ?1000l`, `ESC[m`, `?25h`, `?1049l`)
-and then restores the exact original console modes / code pages / termios bytes.
+SIGINT/SIGTERM/SIGHUP/SIGQUIT (`PosixSignalRegistration`; the default action still runs). On Windows it
+first restores the input mode, so that keys typed as soon as the previous screen shows are encoded for the
+program behind it. It then writes the inverse sequence (`?2026l ?2004l ?1004l ?1006l ?1003l ?1002l ?1000l`, `ESC[m`, `?25h`, `?1049l`)
+and restores the exact original console modes / code pages / termios bytes.
 
 ## Decisions
 
