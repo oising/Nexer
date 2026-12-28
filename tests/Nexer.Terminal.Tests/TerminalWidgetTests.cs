@@ -626,6 +626,27 @@ public class TerminalWidgetTests
         Assert.False(driver.Style(21, 2).Flags.HasFlag(CellStyleFlags.Inverse));
     });
 
+    [Theory]
+    [InlineData(false, "", 1, 25)]
+    [InlineData(false, "", 25, 1)]
+    [InlineData(true, "\e[?1049h", 1, 25)]
+    [InlineData(true, "\e[?1049h", 25, 1)]
+    public void SelectionIsClippedToTheColumnsLeftInEitherDirection(bool reflow, string prefix, int from, int to) => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow(reflow);
+        using var _ = child;
+        using var __ = session;
+        await ShowAsync(driver, session, child, prefix + "0123456789012345678901234", "234");
+        driver.Drag(from, 2, to, 2);
+        window.Width = 22;
+        driver.Pump();
+        window.Width = 40;
+        driver.Pump();
+        Assert.Equal("01234567890123456789", window.Terminal.SelectedText);
+        Assert.All(Enumerable.Range(1, 20), x => Assert.True(driver.Style(x, 2).Flags.HasFlag(CellStyleFlags.Inverse)));
+        Assert.All(Enumerable.Range(21, 5), x => Assert.False(driver.Style(x, 2).Flags.HasFlag(CellStyleFlags.Inverse)));
+    });
+
     [Fact]
     public void ScrolledBackViewStaysOnItsTextWhenReflowedBehindTheAlternateScreen() => UiThread.Run(async () =>
     {
