@@ -57,7 +57,9 @@ public class Label : Widget
         set
         {
             if (!SetProperty(ref useMnemonic, value)) return;
-            if (source.Contains('&', StringComparison.Ordinal)) Parse();
+            if (!source.Contains('&', StringComparison.Ordinal)) return;
+            Parse();
+            Invalidate(); // The width may be the same.
         }
     }
 

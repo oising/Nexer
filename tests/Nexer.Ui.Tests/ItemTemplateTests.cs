@@ -676,6 +676,27 @@ public class ItemTemplateTests
     }
 
     [Fact]
+    public void LabelsRedrawWhenTheirTextChangesAtTheSameWidth()
+    {
+        var label = new Label { Text = "R&Dx", MaxWidth = 3 };
+        var window = new Window { Width = 20, Height = 5 };
+        window.Children.Add(label);
+        var app = new Application { ConfirmExit = false };
+        app.Windows.Add(window);
+        var d = new UiDriver(app, 40, 16);
+        for (int i = 0; i < 3; i++) app.ProcessPending();
+        Assert.Equal("RDx", d.Row(2, 1, 3));
+
+        label.UseMnemonic = false;
+        app.ProcessPending();
+        Assert.Equal("R&D", d.Row(2, 1, 3));
+
+        label.Text = "abcd";
+        app.ProcessPending();
+        Assert.Equal("abc", d.Row(2, 1, 3));
+    }
+
+    [Fact]
     public void LabelMaxWidthAndMnemonicOptions()
     {
         var label = new Label { Text = "R&D", MaxWidth = 1 };
