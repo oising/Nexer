@@ -80,6 +80,25 @@ public class DataTemplateTests
         Assert.Equal("Go", part.Echo.Text);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TemplatesUsedInAnotherWindowKeepTheNamesOfTheirDocument(bool compiled)
+    {
+        var declaring = Create(compiled);
+        Assert.True(declaring.TryGetResource("PersonRow", out var template));
+        var caption = new Label { Text = "other" };
+        var window = new Window { Width = 60, Height = 20 };
+        window.Children.Add(caption);
+        NameScope.GetOrCreateNameScope(window).Register("Caption", caption);
+        window.Children.Add(new List { Y = 1, Width = 29, Height = 4, ItemsSource = new[] { new E2EPerson { Name = "Ann" } }, ItemTemplate = (DataTemplate)template! });
+        var app = new Application { ConfirmExit = false };
+        app.Windows.Add(window);
+        var d = new UiDriver(app);
+
+        Assert.Equal("ANN   ANN   cap", d.Row(3, 1, 16).TrimEnd());
+    }
+
     [Fact]
     public void ComponentsInTemplatesKeepTheirOwnNamesAndMnemonics()
     {

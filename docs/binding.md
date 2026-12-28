@@ -127,7 +127,9 @@ attribute order; otherwise give `DataType=`. Per-item bindings cannot use `Eleme
   `<DataTemplate x:Key="PersonRow" x:DataType="local:Person">`, used as `ItemTemplate="{StaticResource PersonRow}"`.
 - `{StaticResource}` and `ElementName` can refer to the surrounding document. For its view model, use
   `{Binding ((local:MainViewModel)DataContext).Title, RelativeSource={RelativeSource AncestorType=List}}`.
-- Each row has its own names, so `ElementName` finds the widget of the same row first.
+- Each row has its own names: `ElementName` finds the widget of the same row first, then those of the document that
+  declares the template, also when the template is used in another window. A binding outside the template cannot refer
+  to a name inside it (NXAML0107).
 - In code: `list.ItemTemplate = new DataTemplate(() => { … return widget; })`, with `BindingOperations.Bind`.
 
 **Commands.** `Command` on `Button`, `CheckBox`, `Label`, `MenuItem` and `StatusKey` is an
@@ -263,7 +265,7 @@ Compile-time diagnostics (errors unless noted); `NXAML0101`–`NXAML0149` are re
 | NXAML0104 | TwoWay/OneWayToSource binding to a read-only path |
 | NXAML0105 | Warning: source and target types have no built-in conversion and no `Converter` |
 | NXAML0106 | Invalid binding target (not a `Widget`, no public setter, two-way without a public getter, binding outside a property, multiple values, `ElementName`/`RelativeSource` on a per-item binding) |
-| NXAML0107 | Unknown `ElementName` |
+| NXAML0107 | Unknown `ElementName`, or one inside a `DataTemplate` that does not contain the binding |
 | NXAML0108 | Invalid `RelativeSource` (bad mode, missing or non-`Widget` `AncestorType`, combined with `ElementName`). Outside `{Binding}`, `{RelativeSource}` fails with NXAML0001. |
 | NXAML0109 | Invalid path syntax, unresolvable type in a cast/attached segment, impossible cast |
 | NXAML0110 | Invalid `DataTemplate` content (not exactly one widget, or a `Window`) |

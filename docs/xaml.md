@@ -291,7 +291,7 @@ before replacing the assembly. `XamlLoader` throws `NexerXamlCompilationExceptio
 | NXAML0104 | TwoWay/OneWayToSource binding to a read-only path |
 | NXAML0105 | Warning: binding source/target types have no built-in conversion and no `Converter` |
 | NXAML0106 | Invalid binding target (not a `Widget`, no public setter, two-way without a public getter, not a property value, …) |
-| NXAML0107 | Unknown `ElementName` |
+| NXAML0107 | Unknown `ElementName`, or one inside a `DataTemplate` that does not contain the binding |
 | NXAML0108 | Invalid `RelativeSource` (missing or non-`Widget` `AncestorType`, combined with `ElementName`, …) |
 | NXAML0109 | Invalid binding path syntax, unknown type in a cast/attached segment, impossible cast |
 | NXAML0110 | Invalid `DataTemplate` content (not exactly one widget, or a `Window`) |

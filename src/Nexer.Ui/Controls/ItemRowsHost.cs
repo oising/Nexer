@@ -12,7 +12,7 @@ internal sealed class ItemRowsHost : Widget
 {
     private readonly DataTemplate template;
     private readonly List<ItemRow> rows = [];
-    private bool measured, extentStale;
+    private bool measured, extentStale, syncing;
     private int selectedY = -1;
     private int version;
     private CellStyle normal, highlight;
@@ -35,6 +35,15 @@ internal sealed class ItemRowsHost : Widget
 
     /// <summary>Makes the next <see cref="Sync"/> forget the widest row, which may no longer be there.</summary>
     public void InvalidateExtent() => extentStale = true;
+
+    /// <summary>Called when a property of a widget in <paramref name="row"/> changed.</summary>
+    public void OnRowChanged(ItemRow row)
+    {
+        // Rows shown for other items keep the range of a wider one that was scrolled away. The widest row itself may
+        // have become narrower.
+        if (!syncing && row.ShownExtent >= Extent) InvalidateExtent();
+        Invalidate();
+    }
 
     /// <summary>
     /// Builds the first row for the first item that is not null, unless that was done before: its height is the height
@@ -70,6 +79,7 @@ internal sealed class ItemRowsHost : Widget
     /// <summary>Shows <paramref name="visible"/> rows from item <paramref name="first"/> on.</summary>
     public void Sync(int first, int visible, int count, Func<int, object?> item, int selected, int scrollX, CellStyle normalStyle, CellStyle highlightStyle)
     {
+        syncing = true;
         normal = normalStyle;
         highlight = highlightStyle;
         if (extentStale) Extent = 0;
@@ -103,8 +113,11 @@ internal sealed class ItemRowsHost : Widget
             row.IsSelected = index == selected;
             row.Style = row.IsSelected ? highlight : normal;
             row.Arrange(i * RowHeight, Width, RowHeight, scrollX);
-            Extent = Math.Max(Extent, row.Extent);
+            row.ShownExtent = row.Extent;
+            Extent = Math.Max(Extent, row.ShownExtent);
         }
+
+        syncing = false;
     }
 
     /// <summary>Rows only display data: motion is not forwarded to them.</summary>
@@ -146,7 +159,7 @@ internal sealed class ItemRow : Widget
     // Not every property asks for a redraw when it is set, and a binding can set one while the application is idle.
     private void RedrawOnChange(Widget widget)
     {
-        widget.PropertyChanged += (_, _) => Invalidate();
+        widget.PropertyChanged += (_, _) => (Parent as ItemRowsHost)?.OnRowChanged(this);
         foreach (var child in widget.ChildList) RedrawOnChange(child);
     }
 
@@ -161,6 +174,9 @@ internal sealed class ItemRow : Widget
         : !stretches ? root.X + root.Width
         : root.Layout == null ? root.X + ContentWidth
         : root.X; // A layout fits its content into the viewport.
+
+    /// <summary>The <see cref="Extent"/> when the row was last arranged.</summary>
+    public int ShownExtent { get; set; }
 
     /// <summary>The height needed to show the whole row, at least 1.</summary>
     public int ContentHeight => Math.Max(1, root.Y + root.Height);

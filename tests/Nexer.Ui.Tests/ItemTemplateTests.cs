@@ -470,6 +470,28 @@ public class ItemTemplateTests
     }
 
     [Fact]
+    public void ARowThatGetsNarrowerMovesTheOthersIntoView()
+    {
+        var items = new[] { new Item("a-very-long-name"), new Item("b") };
+        var list = new List { Width = 9, Height = 4, ItemsSource = items, ItemTemplate = new DataTemplate(() => NameLabel()) };
+        var d = Start(list);
+        list.HorizontalValue = 8;
+        d.Pump();
+
+        // A row that is not the widest leaves the position alone.
+        items[1].Name = "c";
+        items[1].Raise();
+        d.Pump();
+        Assert.Equal(8, list.HorizontalValue);
+
+        items[0].Name = "a";
+        items[0].Raise();
+        d.Pump();
+        Assert.Equal(["a", "c"], new[] { d.Row(2, 1, 8).TrimEnd(), d.Row(3, 1, 8).TrimEnd() });
+        Assert.Equal((0, 0), (list.HorizontalValue, list.HorizontalScroller!.Maximum));
+    }
+
+    [Fact]
     public void BoundRootWidthsAreKept()
     {
         var items = new[] { new Item("a", 5), new Item("b", 3) };

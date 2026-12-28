@@ -259,7 +259,7 @@ public sealed class BindingExpression : IDisposable
             case BindingSourceKind.ElementName:
                 for (Widget? w = Target; w is not null; w = w.Parent)
                 {
-                    if (Markup.NameScope.GetNameScope(w)?.Find(path!.ElementName!) is { } element)
+                    if (Markup.NameScope.GetNameScope(w)?.Resolve(path!.ElementName!) is { } element)
                     {
                         return element;
                     }

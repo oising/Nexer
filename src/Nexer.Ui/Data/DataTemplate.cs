@@ -56,7 +56,9 @@ public sealed class DataTemplate
         if (deferred is null && factory is null) throw new InvalidOperationException("The data template has no content.");
         var scope = new NameScope();
         object built;
-        using (TemplateBuild.Begin(scope, deferred is null ? null : DeferredContent.GetRoot(deferred)))
+        var document = deferred is null ? null : DeferredContent.GetRoot(deferred);
+        if (document is not null) scope.Document = NameScope.GetOrCreateNameScope(document);
+        using (TemplateBuild.Begin(scope, document))
         {
             built = deferred is null ? factory!() : deferred(null);
         }
@@ -66,7 +68,7 @@ public sealed class DataTemplate
             throw new InvalidOperationException($"The content of a data template must be a widget that is not a window, not '{built?.GetType().ToString() ?? "null"}'.");
         }
 
-        if (scope.Names.Any())
+        if (scope.Document is not null || scope.Names.Any())
         {
             if (NameScope.GetNameScope(widget) is { } own) own.Outer = scope;
             else NameScope.SetNameScope(widget, scope);

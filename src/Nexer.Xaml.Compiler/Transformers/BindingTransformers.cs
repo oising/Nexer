@@ -153,8 +153,11 @@ internal sealed class NexerBindingState(NexerBindingTypes? types)
     /// <summary>x:DataType per element (by reference).</summary>
     public Dictionary<XamlAstObjectNode, IXamlType> DataTypes { get; } = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>Element types by x:Name / Name, for <c>ElementName</c> bindings (names are unique per document).</summary>
-    public Dictionary<string, IXamlType> Names { get; } = new(StringComparer.Ordinal);
+    /// <summary>
+    /// Element types by x:Name / Name, for <c>ElementName</c> bindings (names are unique per document), with the innermost
+    /// <c>DataTemplate</c> around the element: every instance of a template has its own names.
+    /// </summary>
+    public Dictionary<string, (IXamlType Type, XamlAstObjectNode? Template)> Names { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The converted binding object nodes (retyped to <c>CompiledBinding</c>).</summary>
     public Dictionary<XamlAstObjectNode, NexerBindingSpec> Bindings { get; } = new(ReferenceEqualityComparer.Instance);
@@ -214,11 +217,11 @@ internal sealed class BindingSyntaxTransformer(NexerBindingState state) : IXamlA
             }
         }
 
-        RecordName(obj, clrType.Type);
+        RecordName(context, types, obj, clrType.Type);
         return clrType.Type.Equals(types.BindingExtension) ? ConvertBinding(context, types, obj) : node;
     }
 
-    private void RecordName(XamlAstObjectNode obj, IXamlType type)
+    private void RecordName(AstTransformationContext context, NexerBindingTypes types, XamlAstObjectNode obj, IXamlType type)
     {
         foreach (var child in obj.Children)
         {
@@ -230,7 +233,9 @@ internal sealed class BindingSyntaxTransformer(NexerBindingState state) : IXamlA
             };
             if (!string.IsNullOrWhiteSpace(name))
             {
-                state.Names[name.Trim()] = type;
+                var template = context.ParentNodes().OfType<XamlAstObjectNode>()
+                    .FirstOrDefault(o => o.Type is XamlAstClrTypeReference reference && reference.Type.Equals(types.DataTemplate));
+                state.Names[name.Trim()] = (type, template);
             }
         }
     }
@@ -629,7 +634,7 @@ internal sealed class BindingAssignmentTransformer(NexerBindingState state) : IX
                 sourceType = targetType;
                 break;
             case NexerBindingSourceKind.ElementName:
-                if (spec.ElementName is null || !state.Names.TryGetValue(spec.ElementName, out sourceType))
+                if (spec.ElementName is null || !state.Names.TryGetValue(spec.ElementName, out var element))
                 {
                     spec.Failed = true;
                     BindingSyntaxTransformer.Error(context, NexerXamlDiagnosticCodes.UnknownElementName,
@@ -637,6 +642,15 @@ internal sealed class BindingAssignmentTransformer(NexerBindingState state) : IX
                     return false;
                 }
 
+                if (element.Template is { } template && !context.ParentNodes().Contains(template))
+                {
+                    spec.Failed = true;
+                    BindingSyntaxTransformer.Error(context, NexerXamlDiagnosticCodes.UnknownElementName,
+                        $"The element named '{spec.ElementName}' is inside a DataTemplate, so only bindings in that template can refer to it.", node);
+                    return false;
+                }
+
+                sourceType = element.Type;
                 break;
             case NexerBindingSourceKind.FindAncestor:
                 sourceType = spec.AncestorType;

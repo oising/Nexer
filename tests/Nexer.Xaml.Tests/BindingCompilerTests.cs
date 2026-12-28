@@ -258,6 +258,24 @@ public class BindingCompilerTests
         Assert.Equal("Deep", inner.Text);
     }
 
+    private const string NamedRow = "<f:BindingHost><f:BindingHost.ItemTemplate><DataTemplate x:DataType='f:Person'><f:BindingHost><f:BindingHost x:Name='Row' />{0}</f:BindingHost></DataTemplate></f:BindingHost.ItemTemplate></f:BindingHost>";
+
+    [Theory]
+    [InlineData("\n<f:BindingHost Text='{Binding Text, ElementName=Row}' />")]
+    [InlineData("<f:BindingHost><f:BindingHost.ItemTemplate><DataTemplate x:DataType='f:Person'>\n<f:BindingHost Text='{Binding Text, ElementName=Row}' /></DataTemplate></f:BindingHost.ItemTemplate></f:BindingHost>")]
+    public void NamesInDataTemplatesAreNotVisibleOutside(string other)
+    {
+        var error = Error(NamedRow.Replace("{0}", "", StringComparison.Ordinal) + other);
+
+        Assert.Equal((NexerXamlDiagnosticCodes.UnknownElementName, 3), (error.Code, error.Line));
+    }
+
+    [Theory]
+    [InlineData("<f:BindingHost Text='{Binding Text, ElementName=Row}' />")]
+    [InlineData("<f:BindingHost><f:BindingHost.ItemTemplate><DataTemplate x:DataType='f:Person'><f:BindingHost Text='{Binding Text, ElementName=Row}' /></DataTemplate></f:BindingHost.ItemTemplate></f:BindingHost>")]
+    public void NamesInDataTemplatesAreVisibleInsideAndInNestedTemplates(string inner) =>
+        Assert.NotNull(((BindingHost)At(Load(NamedRow.Replace("{0}", inner, StringComparison.Ordinal)), 0)).ItemTemplate!.Build());
+
     [Theory]
     [InlineData("<DataTemplate><f:BindingHost Text='{Binding Nope}' /></DataTemplate>", "ItemsSource='{Binding Friends}'", NexerXamlDiagnosticCodes.UnknownMember)]
     [InlineData("<DataTemplate x:DataType='f:Dog'><f:BindingHost Text='{Binding Friend}' /></DataTemplate>", "ItemsSource='{Binding Friends}'", NexerXamlDiagnosticCodes.UnknownMember)]

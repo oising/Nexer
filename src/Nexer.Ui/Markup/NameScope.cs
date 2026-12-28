@@ -40,6 +40,15 @@ public sealed class NameScope
     /// </summary>
     internal NameScope? Outer { get; set; }
 
+    /// <summary>For an instance of a <see cref="Data.DataTemplate"/>: the scope of the document that declares the template.</summary>
+    internal NameScope? Document { get; set; }
+
+    /// <summary>
+    /// Finds the source of an <c>ElementName</c> binding: here, then in the document that declares the template, which is
+    /// not an ancestor when the template is used in another window.
+    /// </summary>
+    internal object? Resolve(string name) => Find(name) ?? (Document ?? Outer?.Document)?.Find(name);
+
     /// <summary>Returns the object registered under <paramref name="name"/> if it is a <typeparamref name="T"/>.</summary>
     public T? Find<T>(string name)
         where T : class => Find(name) as T;
