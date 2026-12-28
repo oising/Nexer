@@ -12,7 +12,7 @@ internal sealed class ItemRowsHost : Widget
 {
     private readonly DataTemplate template;
     private readonly List<ItemRow> rows = [];
-    private Widget? prototype;
+    private bool measured, extentStale;
     private int selectedY = -1;
     private int version;
     private CellStyle normal, highlight;
@@ -22,23 +22,47 @@ internal sealed class ItemRowsHost : Widget
         this.template = template;
         Enabled = false;
         TabStop = false;
-
-        // The first instance gives the height of every row; it becomes the first row.
-        prototype = template.Build();
-        RowHeight = Math.Max(1, prototype.Y + prototype.Height);
     }
 
-    /// <summary>The height of every row.</summary>
-    public int RowHeight { get; }
+    /// <summary>The height of every row: 1 until <see cref="Measure"/> has built the first one.</summary>
+    public int RowHeight { get; private set; } = 1;
 
-    /// <summary>The widest row shown since the last <see cref="ResetExtent"/>.</summary>
+    /// <summary>The widest row shown since the last <see cref="InvalidateExtent"/>.</summary>
     public int Extent { get; private set; }
 
     /// <inheritdoc/>
     protected internal override bool CanBeActivated => false;
 
-    /// <summary>Forgets the widest row (the items were replaced).</summary>
-    public void ResetExtent() => Extent = 0;
+    /// <summary>Makes the next <see cref="Sync"/> forget the widest row, which may no longer be there.</summary>
+    public void InvalidateExtent() => extentStale = true;
+
+    /// <summary>
+    /// Builds the first row for the first item that is not null, unless that was done before: its height is the height
+    /// of every row. Waiting for an item and for the control to be drawn means that the height can be bound and that the
+    /// resources of the application can be found. Returns whether <see cref="RowHeight"/> changed.
+    /// </summary>
+    public bool Measure(int count, Func<int, object?> item)
+    {
+        if (measured) return false;
+        for (int i = 0; i < count; i++)
+        {
+            if (item(i) is not { } value) continue;
+            var row = AddRow(value);
+            measured = true;
+            RowHeight = row.ContentHeight;
+            return RowHeight != 1;
+        }
+
+        return false;
+    }
+
+    private ItemRow AddRow(object? value)
+    {
+        var row = new ItemRow(value, template.Build(), version);
+        rows.Add(row);
+        Children.Add(row);
+        return row;
+    }
 
     /// <summary>Makes the rows re-read their items at the next <see cref="Sync"/>, even items that are still shown.</summary>
     public void Refresh() => version++;
@@ -48,7 +72,11 @@ internal sealed class ItemRowsHost : Widget
     {
         normal = normalStyle;
         highlight = highlightStyle;
-        int needed = Math.Clamp(visible, 0, count);
+        if (extentStale) Extent = 0;
+        extentStale = false;
+
+        // Without a measured row every item is null, and there is nothing to show but the selection.
+        int needed = measured ? Math.Clamp(visible, 0, count) : 0;
         while (rows.Count > needed)
         {
             Children.Remove(rows[^1]);
@@ -63,14 +91,10 @@ internal sealed class ItemRowsHost : Widget
         while (rows.Count < needed)
         {
             // Rows are created with their item, so their bindings never see the control's own data context.
-            var value = ItemAt(first + SlotOf(rows.Count - first));
-            var row = new ItemRow(value, prototype ?? template.Build(), version);
-            prototype = null;
-            rows.Add(row);
-            Children.Add(row);
+            AddRow(ItemAt(first + SlotOf(rows.Count - first)));
         }
 
-        selectedY = -1;
+        selectedY = selected >= first && selected < Math.Min(count, first + visible) ? (selected - first) * RowHeight : -1;
         for (int i = 0; i < needed; i++)
         {
             int index = first + i;
@@ -80,7 +104,6 @@ internal sealed class ItemRowsHost : Widget
             row.Style = row.IsSelected ? highlight : normal;
             row.Arrange(i * RowHeight, Width, RowHeight, scrollX);
             Extent = Math.Max(Extent, row.Extent);
-            if (row.IsSelected) selectedY = i * RowHeight;
         }
     }
 
@@ -111,10 +134,20 @@ internal sealed class ItemRow : Widget
     {
         this.root = root;
         this.version = version;
-        stretches = root is not Label && (root.Width == 0 || root.Layout != null);
+        bool boundWidth = BindingOperations.GetBindingExpression(root, nameof(Width)) != null ||
+            BindingOperations.GetBindingExpression(root, nameof(Bounds)) != null;
+        stretches = root is not Label && !boundWidth && (root.Width == 0 || root.Layout != null);
+        RedrawOnChange(root);
         DataContext = item ?? NoItem;
         Visible = item != null;
         Children.Add(root);
+    }
+
+    // Not every property asks for a redraw when it is set, and a binding can set one while the application is idle.
+    private void RedrawOnChange(Widget widget)
+    {
+        widget.PropertyChanged += (_, _) => Invalidate();
+        foreach (var child in widget.ChildList) RedrawOnChange(child);
     }
 
     /// <summary>The colours of the row.</summary>
@@ -123,7 +156,14 @@ internal sealed class ItemRow : Widget
     public bool IsSelected { get; set; }
 
     /// <summary>The width needed to show the whole row.</summary>
-    public int Extent => !Visible ? 0 : root.Layout == null && stretches ? root.X + ContentWidth : root.X + root.Width;
+    public int Extent =>
+        !Visible ? 0
+        : !stretches ? root.X + root.Width
+        : root.Layout == null ? root.X + ContentWidth
+        : root.X; // A layout fits its content into the viewport.
+
+    /// <summary>The height needed to show the whole row, at least 1.</summary>
+    public int ContentHeight => Math.Max(1, root.Y + root.Height);
 
     private int ContentWidth
     {
@@ -173,9 +213,10 @@ internal sealed class ItemRow : Widget
     {
         // Widgets have their own colours: the selection replaces them all, so that every row stays readable.
         if (!IsSelected) return;
-        for (int y = 0; y < Height; y++)
+        var visible = context.Clip.Offset(-context.OffsetX, -context.OffsetY).Intersect(new Rect(0, 0, Width, Height));
+        for (int y = visible.Y; y < visible.Bottom; y++)
         {
-            for (int x = 0; x < Width; x++) context.PutAttr(x, y, Style);
+            for (int x = visible.X; x < visible.Right; x++) context.PutAttr(x, y, Style);
         }
     }
 }

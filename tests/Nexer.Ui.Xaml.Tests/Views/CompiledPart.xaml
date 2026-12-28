@@ -2,4 +2,5 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Nexer.Ui.Xaml.Tests.Views.CompiledPart" Height="1">
   <Label x:Name="Caption" Text="&amp;Go" />
+  <Label x:Name="Echo" X="10" Text="{Binding Text, ElementName=Caption}" />
 </Widget>

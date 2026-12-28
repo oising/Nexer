@@ -50,7 +50,7 @@ public class GeneratorTests
               <Label x:Name='Before' />
               <b:BindingHost x:Name='Host'>
                 <b:BindingHost.ItemTemplate>
-                  <n:DataTemplate><n:Widget x:Name='RowRoot'><n:Label x:Name='RowLabel' /></n:Widget></n:DataTemplate>
+                  <n:DataTemplate><n:Widget x:Name='RowRoot'><n:Label x:Name='RowLabel' /><n:Label x:Name='Title' /></n:Widget></n:DataTemplate>
                 </b:BindingHost.ItemTemplate>
               </b:BindingHost>
             </Window>

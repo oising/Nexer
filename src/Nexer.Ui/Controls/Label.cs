@@ -27,8 +27,10 @@ public class Label : Widget
         get => mnemonic.RawLabel;
         set
         {
+            bool changed = source != (value ?? "");
             source = value ?? "";
             Parse();
+            if (changed) Invalidate(); // The width may be the same.
         }
     }
 

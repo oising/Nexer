@@ -402,7 +402,122 @@ public class ItemTemplateTests
         list.Width = 20;
         d.Pump();
         Assert.Equal("R", d.Cell(19, 2));
+        list.Width = 14;
+        d.Pump();
+        Assert.Equal("R", d.Cell(13, 2));
         Assert.Equal(0, list.HorizontalScroller!.Maximum);
+    }
+
+    private static Widget Bound<T>(Widget widget, string property, Action<Widget, T> set, Func<Item, T> get)
+    {
+        BindingOperations.Bind(widget, property, (o, v) => set((Widget)o, (T)v!), typeof(T), To("Value", get));
+        return widget;
+    }
+
+    [Fact]
+    public void RowsAreBuiltForTheFirstItemOnceDrawn()
+    {
+        int built = 0;
+        var items = new ObservableCollection<Item?>();
+        var list = new List
+        {
+            Width = 14,
+            Height = 7,
+            ItemsSource = items,
+            ItemTemplate = new DataTemplate(() =>
+            {
+                built++;
+                var row = new Widget();
+                row.Children.Add(NameLabel());
+                return Bound<int>(row, "Height", (w, v) => w.Height = v, i => i.Value);
+            }),
+        };
+        var d = Start(list);
+        Assert.Equal(0, built);
+
+        items.Add(null);
+        d.Pump();
+        Assert.Equal(0, built);
+
+        for (int i = 0; i < 5; i++) items.Add(new Item("n" + i, 2));
+        list.SelectedIndex = 5;
+        d.Pump();
+
+        // Three rows of two lines, scrolled to the selected one.
+        Assert.Equal(["n2", "", "n3", "", "n4", ""], Enumerable.Range(2, 6).Select(y => d.Row(y, 1, 13).TrimEnd()));
+        Assert.Equal((3, 3), (list.VerticalValue, list.VerticalScroller!.Maximum));
+        Assert.Equal(d.Theme("tlist.selected"), d.Style(1, 7));
+        Assert.Equal(3, built);
+    }
+
+    [Fact]
+    public void RemovingTheWidestRowMovesTheOthersIntoView()
+    {
+        var items = new ObservableCollection<Item> { new("a-very-long-name") };
+        var list = new List { Width = 9, Height = 4, ItemsSource = items, ItemTemplate = new DataTemplate(() => NameLabel()) };
+        var d = Start(list);
+        list.HorizontalValue = 8;
+        d.Pump();
+
+        items.Add(new Item("b"));
+        d.Pump();
+        Assert.Equal(8, list.HorizontalValue);
+
+        items.RemoveAt(0);
+        d.Pump();
+        Assert.Equal("b", d.Row(2, 1, 8).TrimEnd());
+        Assert.Equal((0, 0), (list.HorizontalValue, list.HorizontalScroller!.Maximum));
+    }
+
+    [Fact]
+    public void BoundRootWidthsAreKept()
+    {
+        var items = new[] { new Item("a", 5), new Item("b", 3) };
+        var list = new List
+        {
+            Width = 14,
+            Height = 4,
+            ItemsSource = items,
+            ItemTemplate = new DataTemplate(() => Bound<int>(new Widget { Height = 1 }, "Width", (w, v) => w.Width = v, i => i.Value)),
+        };
+        var d = Start(list);
+        d.Pump();
+
+        Assert.Equal([5, 3], Host(list).Children.Select(r => r.Children[0].Width));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IdleApplicationsRedrawWhenABoundValueChanges(bool text)
+    {
+        var items = new[] { new Item("abcd") };
+        var list = new List
+        {
+            Width = 14,
+            Height = 4,
+            ItemsSource = items,
+            ItemTemplate = new DataTemplate(() =>
+            {
+                if (!text) return Bound<bool>(new CheckBox(), "Checked", (w, v) => ((CheckBox)w).Checked = v, i => i.Done);
+                var label = NameLabel();
+                label.MaxWidth = 3;
+                return label;
+            }),
+        };
+        var d = Start(list);
+        for (int i = 0; i < 3; i++) d.Application.ProcessPending();
+        int frames = d.Host.PresentCount;
+        d.Application.ProcessPending();
+        Assert.Equal(frames, d.Host.PresentCount);
+
+        items[0].Name = "wxyzq";
+        items[0].Done = true;
+        items[0].Raise();
+        d.Application.ProcessPending();
+
+        Assert.True(d.Host.PresentCount > frames);
+        Assert.Equal(text ? "wxy" : "[" + GraphicsChars.Check + "]", d.Row(2, 1, 3));
     }
 
     [Fact]

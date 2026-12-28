@@ -66,7 +66,12 @@ public sealed class DataTemplate
             throw new InvalidOperationException($"The content of a data template must be a widget that is not a window, not '{built?.GetType().ToString() ?? "null"}'.");
         }
 
-        if (scope.Names.Any()) NameScope.SetNameScope(widget, scope);
+        if (scope.Names.Any())
+        {
+            if (NameScope.GetNameScope(widget) is { } own) own.Outer = scope;
+            else NameScope.SetNameScope(widget, scope);
+        }
+
         return widget;
     }
 }

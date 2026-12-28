@@ -195,7 +195,8 @@ Implemented by `BindingExpression` (`src\Nexer.Ui\Data\BindingExpression.cs`).
 - **Item templates**: `List` creates widgets only for the rows that are visible and reuses them as it scrolls, so
   **a row's state must come from bindings**: anything else set on its widgets carries over to the next item, and a
   `OneWayToSource` binding would write one item's value into another. Item changes update rows through ordinary bindings,
-  including nested paths. Every row is as high as the template root's `Height` (at least 1). A root without a `Width`
+  including nested paths. Every row is as high as the template root's `Height` for the
+  first item (at least 1). A root without a `Width`
   fills the row. Rows are display only: they take no focus, keys or clicks, and selecting, activating and scrolling
   work as for text. `Label`s without a `ColorKey` use the list's colours, and the selected row is recoloured as a whole.
   `DisplayMemberBinding` may also be set; it still gives `Items` and `SelectedText`. A null item is a blank row.

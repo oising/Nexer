@@ -62,6 +62,24 @@ public class DataTemplateTests
         Assert.Equal(1, window.Clicks);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AComponentAsTheRootKeepsItsNamesBesideThoseOfTheTemplate(bool compiled)
+    {
+        var window = Create(compiled);
+        Assert.True(window.TryGetResource("PartRow", out var template));
+
+        var part = Assert.IsType<CompiledPart>(((DataTemplate)template!).Build());
+
+        Assert.Same(part.Caption, NameScope.FindName(part, "Caption"));
+        Assert.Same(part, NameScope.FindName(part, "Part"));
+        Assert.Same(part.Children[^1], NameScope.FindName(part, "Extra"));
+        window.Children.Add(part);
+        new Application().Windows.Add(window);
+        Assert.Equal("Go", part.Echo.Text);
+    }
+
     [Fact]
     public void ComponentsInTemplatesKeepTheirOwnNamesAndMnemonics()
     {

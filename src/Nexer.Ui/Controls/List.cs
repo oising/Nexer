@@ -35,7 +35,7 @@ public sealed class ListItemCollection : Collection<string>
             suppress = false;
         }
 
-        owner.OnItemsChanged();
+        owner.OnItemsChanged(replaced: true);
     }
 
     /// <summary>Replaces an item without reflowing (used when re-rendering items).</summary>
@@ -110,6 +110,7 @@ public class List : ScrollableWidget
     private IBinding? displayMemberBinding;
     private DataTemplate? itemTemplate;
     private ItemRowsHost? rowsHost;
+    private int itemCount;
     private INotifyCollectionChanged? observedSource;
     private bool syncingSource;
     private bool restoringSelection;
@@ -152,7 +153,6 @@ public class List : ScrollableWidget
 
             Unobserve();
             itemsSource = value;
-            rowsHost?.ResetExtent();
             if (IsAttachedToTree) Observe();
             ResetFromSource();
             OnPropertyChanged();
@@ -522,9 +522,14 @@ public class List : ScrollableWidget
     /// <inheritdoc/>
     protected internal override bool IsKeyboardLeaf => true;
 
-    internal void OnItemsChanged()
+    /// <summary>Called after <see cref="Items"/> changed; <paramref name="replaced"/>: all of them at once.</summary>
+    internal void OnItemsChanged(bool replaced = false)
     {
         rowsHost?.Refresh();
+
+        // Added items leave the widest row in place, so a list that grows keeps its horizontal position.
+        if (replaced || Items.Count <= itemCount) rowsHost?.InvalidateExtent();
+        itemCount = Items.Count;
         ReflowData();
         if (restoringSelection)
         {
@@ -592,13 +597,15 @@ public class List : ScrollableWidget
             foreach (var line in Items) maxLineWidth = Math.Max(maxLineWidth, TextMetrics.Width(line));
         }
 
-        if (VerticalScroller is { } v)
-        {
-            v.Maximum = Math.Max(0, Items.Count - VisibleRows);
-            if (v.Value > v.Maximum) v.Value = v.Maximum;
-        }
-
+        SetScrollHeight();
         SetScrollWidth(maxLineWidth);
+    }
+
+    private void SetScrollHeight()
+    {
+        if (VerticalScroller is not { } v) return;
+        v.Maximum = Math.Max(0, Items.Count - VisibleRows);
+        if (v.Value > v.Maximum) v.Value = v.Maximum;
     }
 
     private void SetScrollWidth(int width)
@@ -786,9 +793,23 @@ public class List : ScrollableWidget
         if (rowsHost != null)
         {
             // The rows are drawn next, as children.
-            rowsHost.Sync(VerticalValue, VisibleRows, Items.Count, i => itemsSource != null ? sourceItems[i] : Items[i],
-                selected, HorizontalValue, normal, highlight);
-            SetScrollWidth(rowsHost.Extent);
+            object? ItemAt(int i) => itemsSource != null ? sourceItems[i] : Items[i];
+            if (rowsHost.Measure(Items.Count, ItemAt))
+            {
+                PlaceScrollbars();
+                SetScrollHeight();
+                if (selected >= 0) SelectIndexCore(selected);
+            }
+
+            int scrollX;
+            do
+            {
+                scrollX = HorizontalValue;
+                rowsHost.Sync(VerticalValue, VisibleRows, Items.Count, ItemAt, selected, scrollX, normal, highlight);
+                SetScrollWidth(rowsHost.Extent);
+            }
+            while (HorizontalValue < scrollX); // The rows became narrower: show them at the new position.
+
             return;
         }
 

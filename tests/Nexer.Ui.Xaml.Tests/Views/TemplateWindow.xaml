@@ -1,6 +1,7 @@
 <Window xmlns="https://nexer.dev/ui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Nexer.Ui.Xaml.Tests"
+        xmlns:views="clr-namespace:Nexer.Ui.Xaml.Tests.Views"
         x:Class="Nexer.Ui.Xaml.Tests.Views.TemplateWindow"
         x:DataType="local:E2EViewModel"
         Title="Templates" Bounds="0,0,60,20">
@@ -14,6 +15,9 @@
         <Label X="18" Text="{Binding ((local:E2EViewModel)DataContext).Name, RelativeSource={RelativeSource AncestorType=List}}" />
         <Button X="30" Text="Go" Click="OnGo" />
       </Widget>
+    </DataTemplate>
+    <DataTemplate x:Key="PartRow" x:DataType="local:E2EPerson">
+      <views:CompiledPart x:Name="Part"><Label x:Name="Extra" X="4" Text="{Binding Name}" /></views:CompiledPart>
     </DataTemplate>
   </Window.Resources>
   <Label x:Name="Caption" Text="cap" />

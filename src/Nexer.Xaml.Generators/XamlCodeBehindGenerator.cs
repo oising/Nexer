@@ -141,6 +141,12 @@ public sealed class XamlCodeBehindGenerator : IIncrementalGenerator
         var fields = new List<(string Name, string Type)>();
         foreach (var element in model.Names)
         {
+            if (xmlns.IsInDeferredContent(compilation, element.Path))
+            {
+                // Elements in deferred content (templates) are created later, possibly many times, and get no field.
+                continue;
+            }
+
             if (!SyntaxFacts.IsValidIdentifier(element.Name))
             {
                 context.ReportDiagnostic(Diagnostic.Create(s_nameSkipped, Location.None, element.Name, model.Path, "it is not a valid C# identifier"));
@@ -158,12 +164,6 @@ public sealed class XamlCodeBehindGenerator : IIncrementalGenerator
             if (resolved is not null && !compilation.IsSymbolAccessibleWithin(resolved, classSymbol))
             {
                 resolved = null;
-            }
-
-            if (resolved is not null && xmlns.IsInDeferredContent(compilation, element.Path))
-            {
-                // Elements in deferred content (templates) are created later, possibly many times.
-                continue;
             }
 
             var typeName = resolved?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ?? "object";

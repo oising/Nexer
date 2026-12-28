@@ -32,7 +32,13 @@ public sealed class NameScope
     public bool Unregister(string name) => _names.Remove(name);
 
     /// <summary>Returns the object registered under <paramref name="name"/>, or <see langword="null"/>.</summary>
-    public object? Find(string name) => _names.TryGetValue(name, out var value) ? value : null;
+    public object? Find(string name) => _names.TryGetValue(name, out var value) ? value : Outer?.Find(name);
+
+    /// <summary>
+    /// The scope to search next, for an object that is the root of two documents: a component with its own XAML that is
+    /// also the root of a <see cref="Data.DataTemplate"/>.
+    /// </summary>
+    internal NameScope? Outer { get; set; }
 
     /// <summary>Returns the object registered under <paramref name="name"/> if it is a <typeparamref name="T"/>.</summary>
     public T? Find<T>(string name)
