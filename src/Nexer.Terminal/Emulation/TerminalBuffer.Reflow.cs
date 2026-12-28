@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Nexer.Core;
 
 namespace Nexer.Terminal.Emulation;
@@ -25,6 +24,10 @@ public sealed partial class TerminalBuffer
     /// and scrollback is never pulled back in. ConPTY does not repaint after a resize but keeps addressing rows
     /// absolutely, so a different layout would put later output on the wrong rows.
     /// </param>
+    /// <remarks>
+    /// Works in two passes, because narrowing can produce far more rows than the scrollback keeps: the first only counts
+    /// rows and moves positions, the second builds the rows that stay.
+    /// </remarks>
     internal void Reflow(int columns, int rows, bool matchConPty, Span<BufferPosition> positions)
     {
         int history0 = historyCount, total = historyCount + Rows;
@@ -35,7 +38,7 @@ public sealed partial class TerminalBuffer
         }
 
         bool screenFull = last == total - 1;
-        var output = new List<TerminalLine>(last + 1);
+        var logicalLines = new List<LogicalLine>(last + 1);
         var moved = new BufferPosition[positions.Length];
         for (int i = 0; i < moved.Length; i++)
         {
@@ -43,27 +46,27 @@ public sealed partial class TerminalBuffer
             moved[i] = new BufferPosition(positions[i].Line - last - 1, Math.Min(positions[i].Column, columns - 1));
         }
 
-        var scratch = new List<TerminalCell>();
-        int oldTop = 0;
+        int oldTop = 0, count = 0;
         for (int first = 0; first <= last;)
         {
             int end = first;
             while (end < last && GetCombined(end).Wrapped && !(matchConPty && end == history0 - 1)) end++;
             bool continues = matchConPty && end == history0 - 1 && GetCombined(end).Wrapped;
-            int start = output.Count;
-            int topOffset = ReflowLine(first, end, continues, columns, history0, positions, moved, scratch, output);
-            if (first <= history0 && history0 <= end) oldTop = start + topOffset;
+            var line = Measure(first, end, continues, count, columns, positions[0]);
+            logicalLines.Add(line);
+            int topRow = LayOut(line, columns, history0, positions, moved, ref count);
+            if (first <= history0 && history0 <= end) oldTop = topRow;
             first = end + 1;
         }
 
         for (int i = 0; i < moved.Length; i++)
         {
-            if (positions[i].Line > last) moved[i].Line += output.Count;
+            if (positions[i].Line > last) moved[i].Line += count;
         }
 
         // A full screen stays full (scrollback comes back when lines get shorter). Otherwise the text at the top stays
         // there, so a cleared screen is not refilled with history.
-        int overflow = Math.Max(0, output.Count - rows);
+        int overflow = Math.Max(0, count - rows);
         int top;
         if (matchConPty)
         {
@@ -71,7 +74,7 @@ public sealed partial class TerminalBuffer
         }
         else
         {
-            top = Math.Max(0, output.Count - Rows);
+            top = Math.Max(0, count - Rows);
             if (!screenFull) top = Math.Max(oldTop, top);
             // As when only the height changes: a taller screen pulls lines back in.
             top = Math.Max(overflow, top - Math.Max(0, rows - Rows));
@@ -80,18 +83,22 @@ public sealed partial class TerminalBuffer
             if (history.Length == 0) top = Math.Min(top, moved[0].Line);
         }
 
-        var screen = new TerminalLine[rows];
-        for (int row = 0; row < rows; row++)
-        {
-            screen[row] = top + row < output.Count ? output[top + row] : new TerminalLine(columns);
-            screen[row].Fit(columns);
-        }
+        int kept = Math.Min(top, history.Length);
+        int evicted = top - kept;
+        var output = new TerminalLine?[kept + rows];
+        foreach (var line in logicalLines) Build(line, columns, evicted, output);
 
         Array.Clear(history);
         historyStart = 0;
-        historyCount = Math.Min(top, history.Length);
-        int evicted = top - historyCount;
-        for (int i = 0; i < historyCount; i++) history[i] = output[evicted + i];
+        historyCount = kept;
+        Array.Copy(output, history, kept);
+        var screen = new TerminalLine[rows];
+        for (int row = 0; row < rows; row++)
+        {
+            screen[row] = output[kept + row] ?? new TerminalLine(columns);
+            screen[row].Fit(columns);
+        }
+
         DiscardedLines += evicted;
         lines = screen;
         Columns = columns;
@@ -100,91 +107,198 @@ public sealed partial class TerminalBuffer
         for (int i = 0; i < positions.Length; i++) positions[i] = moved[i] with { Line = moved[i].Line - evicted };
     }
 
-    // Re-wraps rows first..end, one logical line, and appends the result to `output`. Returns how many rows down the
-    // text of the old top screen row (`oldTop`) now is, when it is part of this line.
-    private int ReflowLine(int first, int end, bool continues, int columns, int oldTop,
-        ReadOnlySpan<BufferPosition> positions, Span<BufferPosition> moved, List<TerminalCell> scratch,
-        List<TerminalLine> output)
+    /// <summary>Rows First..End, which soft wraps join into one line, and the row its text will start on.</summary>
+    /// <param name="FinalLength">Cells of the last row that count as text.</param>
+    /// <param name="Continues">Stays wrapped at its end, although the text after it is laid out separately.</param>
+    /// <param name="NewRowAfterFull">When the text ends in a full row, an empty one follows.</param>
+    /// <param name="Reused">The line fits as it is.</param>
+    private readonly record struct LogicalLine(int First, int End, int Start, int FinalLength, bool Continues,
+        bool NewRowAfterFull, bool Reused);
+
+    private LogicalLine Measure(int first, int end, bool continues, int start, int columns, BufferPosition cursor)
     {
         var final = GetCombined(end);
-        var tail = final.TailStyle;
-        int finalLength = continues ? final.ContentLength : final.TrimmedLength;
-        if (positions[0].Line == end) finalLength = Math.Max(finalLength, Math.Min(positions[0].Column, final.Length));
+        int length = continues ? final.ContentLength : final.TrimmedLength;
+        if (cursor.Line == end) length = Math.Max(length, Math.Min(cursor.Column, final.Length));
+        // ConPTY moves a cursor that ends up after a full row to a new one.
+        bool newRowAfterFull = MatchConPtyLayout && cursor.Line == end && cursor.Column >= length;
+        bool reused = first == end && length <= columns && !continues && !(newRowAfterFull && length == columns) &&
+            (final.Clipped.IsEmpty || columns == 1);
+        return new LogicalLine(first, end, start, length, continues, newRowAfterFull, reused);
+    }
 
-        int origin = output.Count;
-        bool cursorAfterText = MatchConPtyLayout && positions[0].Line == end && positions[0].Column >= finalLength;
-        if (first == end && finalLength <= columns && !continues && !(cursorAfterText && finalLength == columns) &&
-            (final.Clipped.IsEmpty || columns == 1))
+    // Moves the positions in a line, and adds its rows to `count`. Returns the row that the text of the old top screen
+    // row (`oldTop`) is on now, when it is part of this line.
+    private int LayOut(in LogicalLine line, int columns, int oldTop, ReadOnlySpan<BufferPosition> positions,
+        Span<BufferPosition> moved, ref int count)
+    {
+        if (line.Reused)
         {
-            final.Wrapped = false;
-            if (!TerminalLine.LooksDefault(tail)) final.Fit(columns);
-            output.Add(final);
             for (int i = 0; i < positions.Length; i++)
             {
-                if (positions[i].Line == end)
-                    moved[i] = new BufferPosition(origin, Math.Min(positions[i].Column, columns));
+                if (positions[i].Line == line.End)
+                    moved[i] = new BufferPosition(count, Math.Min(positions[i].Column, columns));
             }
 
-            return 0;
+            return count++;
         }
 
-        // Where each old row starts within the joined text.
-        scratch.Clear();
+        // Where the positions are within the joined text.
         Span<int> offsets = positions.Length <= 16 ? stackalloc int[positions.Length] : new int[positions.Length];
         offsets.Fill(-1);
-        int topOffset = 0;
-        for (int index = first; index <= end; index++)
+        int topOffset = 0, length = 0;
+        for (int index = line.First; index <= line.End; index++)
         {
-            var line = GetCombined(index);
-            var text = line.Clipped.IsEmpty ? line.Cells[..(index == end ? finalLength : line.ContentLength)] : line.Clipped;
-            if (index == oldTop) topOffset = scratch.Count;
+            int text = TextOf(line, index).Length;
+            if (index == oldTop) topOffset = length;
             for (int i = 0; i < positions.Length; i++)
             {
-                if (positions[i].Line == index) offsets[i] = scratch.Count + (positions[i].Column >= line.Length ? text.Length : Math.Clamp(positions[i].Column, 0, text.Length));
+                if (positions[i].Line != index) continue;
+                offsets[i] = length + (positions[i].Column >= GetCombined(index).Length ? text : Math.Clamp(positions[i].Column, 0, text));
             }
 
-            scratch.AddRange(text);
+            length += text;
         }
 
-        var cells = CollectionsMarshal.AsSpan(scratch);
-        int start = 0, topRow = 0;
-        bool more;
-        do
+        int topRow = count;
+        var rows = new RowSplitter(this, line, columns);
+        while (rows.MoveNext())
         {
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                if (offsets[i] >= rows.Start && (offsets[i] < rows.Next || rows.IsLast))
+                    moved[i] = new BufferPosition(count, Math.Min(offsets[i] - rows.Start, columns));
+            }
+
+            if (topOffset >= rows.Start) topRow = count;
+            count++;
+        }
+
+        return topRow;
+    }
+
+    // Builds those rows of a line that fall within `output`, whose first element is row `from`.
+    private void Build(in LogicalLine line, int columns, int from, Span<TerminalLine?> output)
+    {
+        int row = line.Start - from;
+        if (row >= output.Length) return;
+        var final = GetCombined(line.End);
+        var tail = final.TailStyle;
+        if (line.Reused)
+        {
+            if (row < 0) return;
+            final.Wrapped = false;
+            if (!TerminalLine.LooksDefault(tail)) final.Fit(columns);
+            output[row] = final;
+            return;
+        }
+
+        var rows = new RowSplitter(this, line, columns);
+        for (; row < output.Length && rows.MoveNext(); row++)
+        {
+            if (row >= 0) output[row] = rows.Build(tail);
+        }
+    }
+
+    private ReadOnlySpan<TerminalCell> TextOf(scoped in LogicalLine line, int index)
+    {
+        var row = GetCombined(index);
+        return !row.Clipped.IsEmpty ? row.Clipped : row.Cells[..(index == line.End ? line.FinalLength : row.ContentLength)];
+    }
+
+    /// <summary>
+    /// Splits the joined text of a line into rows of the new width. Reads the old rows in place: a line can be as long
+    /// as the whole scrollback.
+    /// </summary>
+    private ref struct RowSplitter
+    {
+        private readonly TerminalBuffer buffer;
+        private readonly LogicalLine line;
+        private readonly int columns;
+        private ReadOnlySpan<TerminalCell> text; // of old row `index`, which starts at `textStart`
+        private int index, textStart;
+        private int used; // columns of the new row
+        private int firstIndex, firstColumn; // where the text at Start is
+
+        public RowSplitter(TerminalBuffer buffer, in LogicalLine line, int columns)
+        {
+            this.buffer = buffer;
+            this.line = line;
+            this.columns = columns;
+            index = line.First;
+            text = buffer.TextOf(line, index);
+        }
+
+        /// <summary>The row holds the text from here up to <see cref="Next"/>.</summary>
+        public int Start { get; private set; }
+
+        public int Next { get; private set; }
+
+        public bool IsLast { get; private set; }
+
+        public bool MoveNext()
+        {
+            if (IsLast) return false;
+            Start = Next;
+            used = 0;
+            bool any = Seek(Start);
+            (firstIndex, firstColumn) = (index, Start - textStart);
+            if (any && columns == 1)
+            {
+                used = 1;
+                Next += text[firstColumn].IsWide && firstColumn + 1 < text.Length ? 2 : 1;
+            }
+            else if (any)
+            {
+                // Both halves of a wide character are always in the same old row.
+                int last = Start + columns - 1;
+                if (!Seek(last)) used = textStart + text.Length - Start;
+                else if (text[last - textStart].IsWide && last + 1 < textStart + text.Length) used = columns - 1;
+                else used = columns;
+                Next = Start + used;
+            }
+
+            IsLast = !Seek(Next) && !(line.NewRowAfterFull && used == columns);
+            return true;
+        }
+
+        public readonly TerminalLine Build(CellStyle tail)
+        {
+            var source = buffer.TextOf(line, firstIndex)[firstColumn..];
             TerminalLine row;
-            int next = Math.Min(start + columns, cells.Length), used;
-            if (columns == 1 && start < cells.Length && cells[start].IsWide)
+            if (Next - Start > columns)
             {
                 // A wide character cannot fit at all: shown as a blank, as when printing, until there is room again.
-                next = Math.Min(start + 2, cells.Length);
-                row = TerminalLine.Clip(cells[start..next]);
-                used = 1;
+                row = TerminalLine.Clip(source[..2]);
             }
             else
             {
-                if (next < cells.Length && next > start + 1 && cells[next].IsContinuation && cells[next - 1].IsWide) next--;
-                used = next - start;
                 row = new TerminalLine(columns, tail);
-                row.CopyCells(cells[start..next]);
+                for (int column = 0, from = firstIndex; column < used;)
+                {
+                    int length = Math.Min(source.Length, used - column);
+                    row.CopyCells(source[..length], column);
+                    column += length;
+                    if (column < used) source = buffer.TextOf(line, ++from);
+                }
             }
 
-            bool lastRow = next >= cells.Length;
-            // ConPTY moves a cursor that ends up after a full row to a new one.
-            more = !lastRow || (cursorAfterText && used == columns);
-            if (more || continues) row.MarkWrapped(columns - used);
-            for (int i = 0; i < offsets.Length; i++)
-            {
-                if (offsets[i] >= start && (offsets[i] < next || !more))
-                    moved[i] = new BufferPosition(output.Count, Math.Min(offsets[i] - start, columns));
-            }
-
-            if (topOffset >= start) topRow = output.Count - origin;
-            output.Add(row);
-            start = next;
+            if (!IsLast || line.Continues) row.MarkWrapped(columns - used);
+            return row;
         }
-        while (more);
 
-        return topRow;
+        // Moves to the old row that holds `offset`; false, staying in the last one, when the text ends before it.
+        private bool Seek(int offset)
+        {
+            while (offset >= textStart + text.Length)
+            {
+                if (index == line.End) return false;
+                textStart += text.Length;
+                text = buffer.TextOf(line, ++index);
+            }
+
+            return true;
+        }
     }
 
     private static bool IsUnused(TerminalLine line) => line.TrimmedLength == 0 && TerminalLine.LooksDefault(line.Cells[^1].Style);

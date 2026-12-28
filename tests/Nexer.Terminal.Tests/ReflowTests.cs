@@ -268,6 +268,22 @@ public class ReflowTests
         }
     }
 
+    [Theory]
+    [InlineData("\r\n")]
+    [InlineData("")]
+    public void OnlyRowsThatStayAreBuilt(string separator)
+    {
+        string text = string.Join(separator, Enumerable.Range(0, 520).Select(i => new string((char)('a' + i % 26), 500)));
+        var vt = Create(500, 20, text, scrollback: 500);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        vt.Resize(1, 20);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.InRange(allocated, 0, 1_000_000); // 260,000 rows would take over 25 MB
+        Assert.Equal(500, vt.Buffer.ScrollbackCount);
+        Assert.Equal(520 * 500 - 520, vt.Buffer.DiscardedLines);
+        Assert.Equal(new string('z', 500), Joined(vt).Replace("\n", "")[^500..]);
+    }
+
     [Fact]
     public void TextBelowAHomedCursorIsKept()
     {

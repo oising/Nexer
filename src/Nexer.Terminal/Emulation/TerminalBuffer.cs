@@ -118,7 +118,7 @@ public sealed class TerminalLine
             ((a.Flags & Visible) == 0 || a.Foreground == b.Foreground);
     }
 
-    internal void CopyCells(ReadOnlySpan<TerminalCell> source) => source.CopyTo(cells);
+    internal void CopyCells(ReadOnlySpan<TerminalCell> source, int column) => source.CopyTo(cells.AsSpan(column));
 
     /// <summary>Changes the width of a line whose text fits it, extending a coloured tail.</summary>
     internal void Fit(int columns)
