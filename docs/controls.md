@@ -144,7 +144,10 @@ namespace (`https://nexer.dev/ui`) once the assembly is referenced.
 - `VtEmulator` (`Nexer.Terminal.Emulation`) works headless on its own: `Feed(bytes)`, `Complete()` at EOF,
   `Screen` (an `IReadOnlyCellSurface` of the visible primary/alternate screen), `GetText()`, `Respond` for replies.
   It replaced `Nexer.Emulation` and is the oracle for the renderer fidelity tests. See `COMPATIBILITY.md`.
-- Not supported yet: reflow on resize, left/right margins (DECSLRM), sixel/inline images, VT52, 132-column mode.
+- Resizing: when the width changes, soft-wrapped lines of the primary screen and its scrollback are re-wrapped, and
+  the cursor, a scrolled-back view and the selection stay on their text. The alternate screen is not re-wrapped
+  (full-screen programs repaint it). Turn this off with `VtEmulatorOptions.ReflowOnResize`. See `COMPATIBILITY.md`.
+- Not supported yet: left/right margins (DECSLRM), sixel/inline images, VT52, 132-column mode.
 
 ```xml
 <TerminalWindow xmlns="https://nexer.dev/ui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"

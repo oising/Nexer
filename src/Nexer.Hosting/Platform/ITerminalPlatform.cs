@@ -9,6 +9,12 @@ internal interface ITerminalPlatform
     /// <summary>Captures the current terminal modes and switches to raw VT input/output.</summary>
     void Enter();
 
+    /// <summary>
+    /// Restores only the input modes, before the terminal visibly returns to its previous owner: what is typed from
+    /// then on must be encoded for that reader. Does nothing where the mode does not change how keys are encoded.
+    /// </summary>
+    void RestoreInput();
+
     /// <summary>Restores exactly what <see cref="Enter"/> captured. Idempotent; safe from any thread.</summary>
     void Restore();
 

@@ -31,7 +31,7 @@ public class Terminal : Widget
     private TerminalMouseButton heldButton;
     private (int Line, int Column)? selectionAnchor, selectionEnd;
     private TerminalBuffer? selectionBuffer;
-    private long selectionDiscarded;
+    private long selectionDiscarded, selectionResize;
     private bool selecting;
 
     public Terminal()
@@ -192,10 +192,106 @@ public class Terminal : Widget
         Detach(disposeOwned: true);
     }
 
+    // Fits the session to the control, keeping a scrolled-back view and the selection on their text.
+    private void ResizeSession()
+    {
+        if (session is not { } target || Width <= 0 || Height <= 0) return;
+        int offset = scrollOffset;
+        bool narrowed = false; // rows were cut at the right rather than wrapped
+        target.Resize(Width, Height, () =>
+        {
+            var emulator = target.Emulator;
+            SyncSelection(emulator.Buffer);
+            narrowed = Width < emulator.Columns && (emulator.IsAlternateScreen || !emulator.ReflowOnResize);
+            // The scroll position is that of the primary screen, which also reflows behind the alternate one.
+            var top = new BufferPosition(Math.Max(0, emulator.PrimaryBuffer.ScrollbackCount - scrollOffset), 0);
+            if (emulator.IsAlternateScreen) return [top];
+            TrimSelectionEnd(emulator.Buffer);
+            return selectionAnchor is { } anchor && selectionEnd is { } end
+                ? [top, new(anchor.Line, anchor.Column), new(end.Line, end.Column)]
+                : [top];
+        },
+        positions =>
+        {
+            var emulator = target.Emulator;
+            var buffer = emulator.Buffer;
+            int history = emulator.PrimaryBuffer.ScrollbackCount;
+            if (offset > 0) offset = Math.Clamp(history - positions[0].Line, 0, history);
+
+            bool cut = narrowed;
+            selectionResize = buffer.ResizeGeneration;
+            if (emulator.IsAlternateScreen)
+            {
+                // It does not reflow; rows it lost at the top are in DiscardedLines.
+                cut |= buffer.DiscardedLines != selectionDiscarded;
+                SyncSelection(buffer);
+            }
+            else
+            {
+                selectionDiscarded = buffer.DiscardedLines;
+                if (positions.Length == 3)
+                {
+                    SetSelection((positions[1].Line, positions[1].Column), (positions[2].Line, positions[2].Column));
+                    cut |= positions[1].Line < 0 || positions[2].Line < 0;
+                }
+            }
+
+            cut |= CutSelection(buffer, narrowed);
+            if (cut) RefreshSelectedText();
+        });
+        if (SetProperty(ref scrollOffset, offset, nameof(ScrollOffset))) Invalidate();
+    }
+
+    // An end in the padding of a wrapped line would move to the first character of the next row, selecting it too.
+    private void TrimSelectionEnd(TerminalBuffer buffer)
+    {
+        if (selectionAnchor is not { } anchor || selectionEnd is not { } end) return;
+        bool reversed = Compare(anchor, end) > 0;
+        var last = reversed ? anchor : end;
+        if (last.Line >= buffer.ScrollbackCount + buffer.Rows) return;
+        var line = buffer.GetCombined(last.Line);
+        if (!line.Wrapped || last.Column < line.ContentLength) return;
+        last.Column = line.ContentLength - 1;
+        if (Compare(reversed ? end : anchor, last) > 0) ResetSelection(); // nothing but padding
+        else if (reversed) selectionAnchor = last;
+        else selectionEnd = last;
+    }
+
+    // Rows below the cursor are cut when the screen gets shorter, and columns when it gets narrower without reflow.
+    private bool CutSelection(TerminalBuffer buffer, bool narrowed)
+    {
+        if (selectionAnchor is not { } anchor || selectionEnd is not { } end) return false;
+        int lines = buffer.ScrollbackCount + buffer.Rows;
+        bool reversed = Compare(anchor, end) > 0;
+        var (first, last) = reversed ? (end, anchor) : (anchor, end);
+        if (last.Line >= lines) last = (lines - 1, int.MaxValue);
+        if (narrowed && first.Line < lines && first.Column >= buffer.GetCombined(first.Line).Length) first = (first.Line + 1, 0);
+        if (narrowed) last.Column = Math.Min(last.Column, buffer.GetCombined(last.Line).Length - 1);
+        if (Compare(first, last) > 0)
+        {
+            ResetSelection();
+            return true;
+        }
+
+        var (newAnchor, newEnd) = reversed ? (last, first) : (first, last);
+        if (newAnchor == anchor && newEnd == end) return false;
+        (selectionAnchor, selectionEnd) = (newAnchor, newEnd);
+        return true;
+    }
+
+    // Text that a resize removed is no longer selected.
+    private void RefreshSelectedText()
+    {
+        if (selecting || selectionAnchor is null || SelectedText.Length == 0) return;
+        string text = ExtractSelection();
+        if (text.Length == 0) ResetSelection();
+        else SelectedText = text;
+    }
+
     protected override void OnSizeChanged()
     {
         base.OnSizeChanged();
-        if (Width > 0 && Height > 0) session?.Resize(Width, Height);
+        ResizeSession();
     }
 
     protected override void Draw(DrawContext context)
@@ -210,7 +306,7 @@ public class Terminal : Widget
 
         if (Width > 0 && Height > 0 && (session.Emulator.Columns != Width || session.Emulator.Rows != Height))
         {
-            session.Resize(Width, Height);
+            ResizeSession();
         }
 
         if (!exitDelivered && session.HasExited)
@@ -462,22 +558,29 @@ public class Terminal : Widget
         {
             selectionBuffer = buffer;
             selectionDiscarded = discarded;
+            selectionResize = buffer.ResizeGeneration;
             return;
         }
 
-        if (!ReferenceEquals(buffer, selectionBuffer))
+        // A resize that did not go through ResizeSession cut the text or moved it to unknown positions.
+        if (!ReferenceEquals(buffer, selectionBuffer) || buffer.ResizeGeneration != selectionResize)
         {
             ResetSelection();
             selectionBuffer = buffer;
             selectionDiscarded = discarded;
+            selectionResize = buffer.ResizeGeneration;
             return;
         }
 
         if (discarded == selectionDiscarded) return;
         int shift = (int)Math.Min(int.MaxValue, discarded - selectionDiscarded);
         selectionDiscarded = discarded;
-        anchor = (anchor.Line - shift, anchor.Column);
-        end = (end.Line - shift, end.Column);
+        SetSelection((anchor.Line - shift, anchor.Column), (end.Line - shift, end.Column));
+    }
+
+    // Lines before the start of the history are gone: the selection is cut there, or dropped when nothing is left.
+    private void SetSelection((int Line, int Column) anchor, (int Line, int Column) end)
+    {
         if (anchor.Line < 0 && end.Line < 0)
         {
             ResetSelection();
@@ -519,7 +622,7 @@ public class Terminal : Widget
             {
                 var line = buffer.GetCombined(lineIndex);
                 int from = lineIndex == start.Value.Line ? start.Value.Column : 0;
-                int to = lineIndex == end.Value.Line ? Math.Min(end.Value.Column, line.Length - 1) : line.Length - 1;
+                int to = lineIndex == end.Value.Line ? Math.Min(end.Value.Column, line.ContentLength - 1) : line.ContentLength - 1;
                 var row = new StringBuilder();
                 for (int x = from; x <= to; x++) row.Append(line.Cells[x].Text);
                 builder.Append(line.Wrapped && lineIndex != end.Value.Line ? row.ToString() : row.ToString().TrimEnd());
@@ -604,7 +707,7 @@ public class Terminal : Widget
         IsRunning = !value.HasExited;
         ExitCode = value.ExitCode;
         scrollOffset = 0;
-        if (Width > 0 && Height > 0) value.Resize(Width, Height);
+        ResizeSession();
         // Delivered here if there is an application, otherwise by the first Draw.
         if (value.HasExited) Post(() => HandleExit(value, value.ExitCode ?? -1));
         Invalidate();

@@ -83,6 +83,16 @@ internal sealed partial class WindowsConsolePlatform : ITerminalPlatform
         }
     }
 
+    // With VT input on, the console stores a key such as Enter as a bare character without its key code or modifiers,
+    // which other programs read as another key (PSReadLine inserts an "m").
+    public void RestoreInput()
+    {
+        lock (gate)
+        {
+            if (entered) SetConsoleMode(input, originalInputMode);
+        }
+    }
+
     public void Restore()
     {
         lock (gate)

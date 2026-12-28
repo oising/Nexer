@@ -46,6 +46,7 @@ public class ConsoleTerminalHostTests
             [
                 "enter",
                 "write:\e[?25l\e[?1000h\e[?1002h\e[?1003h\e[?1006h",
+                "restore-input",
                 "write:\e[?1006l\e[?1003l\e[?1002l\e[?1000l\e[m\e[?25h",
                 "restore",
             ],
@@ -73,9 +74,11 @@ public class ConsoleTerminalHostTests
         await host.DisposeAsync();
         host.Restore();
         IReadOnlyList<string> log = platform.Log;
-        Assert.Equal(4, log.Count);
-        Assert.Equal("write:\e[?2026l\e[?2004l\e[?1004l\e[?1006l\e[?1002l\e[?1000l\e[m\e[?25h\e[?1049l", log[2]);
-        Assert.Equal("restore", log[3]);
+        Assert.Equal(5, log.Count);
+        // Input first: once the previous screen shows, keys must already be encoded for the program behind it.
+        Assert.Equal("restore-input", log[2]);
+        Assert.Equal("write:\e[?2026l\e[?2004l\e[?1004l\e[?1006l\e[?1002l\e[?1000l\e[m\e[?25h\e[?1049l", log[3]);
+        Assert.Equal("restore", log[4]);
         await host.Input.Completion.WaitAsync(Timeout, TestContext.Current.CancellationToken);
         Assert.Throws<ObjectDisposedException>(() => host.Present(new CellSurface(1, 1), default));
     }
@@ -246,7 +249,7 @@ public class ConsoleTerminalHostTests
     {
         var platform = new FakePlatform { FailWrites = true };
         Assert.Throws<IOException>(() => Start(platform));
-        Assert.Equal(["enter", "restore"], platform.Log);
+        Assert.Equal(["enter", "restore-input", "restore"], platform.Log);
     }
 
     private static async Task<InputEvent> Next(ConsoleTerminalHost host)

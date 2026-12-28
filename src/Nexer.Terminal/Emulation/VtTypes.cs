@@ -14,6 +14,12 @@ public sealed record VtEmulatorOptions
     /// <summary>Lines kept for the primary screen's scrollback. 0 disables scrollback.</summary>
     public int ScrollbackLines { get; init; } = 2000;
 
+    /// <summary>
+    /// Re-wrap soft-wrapped lines of the primary screen and its scrollback when the width changes. When off, rows are
+    /// truncated or padded instead.
+    /// </summary>
+    public bool ReflowOnResize { get; init; } = true;
+
     /// <summary>Treat East Asian ambiguous-width characters as double width.</summary>
     public bool AmbiguousIsWide { get; init; }
 
@@ -55,6 +61,11 @@ public readonly record struct TerminalInputModes(
     bool BracketedPaste = false,
     bool AlternateScroll = false);
 
+/// <param name="Explicit">Saved by the application, rather than the initial state.</param>
+/// <param name="AfterText">Right after printed text, so that blanks before it are spaces and not empty cells.</param>
 internal readonly record struct SavedCursor(
     int Column, int Row, CellStyle Style, bool Origin, bool AutoWrap, bool WrapPending,
-    byte G0, byte G1, byte G2, byte G3, int GlIndex);
+    byte G0, byte G1, byte G2, byte G3, int GlIndex, bool Explicit = false, bool AfterText = false);
+
+/// <summary>Where the primary screen's cursor is while the alternate screen is shown.</summary>
+internal readonly record struct PrimaryCursor(int Column, int Row, bool WrapPending);

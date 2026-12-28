@@ -54,6 +54,11 @@ internal sealed partial class UnixTerminalPlatform : ITerminalPlatform
         }
     }
 
+    public void RestoreInput()
+    {
+        // The terminal sends the same bytes in every mode; termios is restored as a whole by Restore.
+    }
+
     public void Restore()
     {
         lock (gate)

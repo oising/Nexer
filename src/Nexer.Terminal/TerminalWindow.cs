@@ -103,8 +103,8 @@ public class TerminalWindow : Window
     protected override void OnSizeChanged()
     {
         base.OnSizeChanged();
-        Terminal.Width = Math.Max(1, Width - 2);
-        Terminal.Height = Math.Max(1, Height - 2);
+        // In one step: a size in between could push out text that fits the final one.
+        Terminal.SetDimensions(Terminal.X, Terminal.Y, Math.Max(1, Width - 2), Math.Max(1, Height - 2));
     }
 
     protected override void OnActivated()

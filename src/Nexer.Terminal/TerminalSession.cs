@@ -32,7 +32,11 @@ public sealed class TerminalSession : IDisposable
     public TerminalSession(ITerminalConnection connection, int columns = 80, int rows = 24, VtEmulatorOptions? options = null)
     {
         this.connection = connection ?? throw new ArgumentNullException(nameof(connection));
-        Emulator = new VtEmulator(columns, rows, options) { Respond = Send };
+        Emulator = new VtEmulator(columns, rows, options)
+        {
+            Respond = Send,
+            MatchConPtyLayout = connection is PtyConnection && OperatingSystem.IsWindows(),
+        };
         syncTimer = new Timer(OnSyncTimeout);
         Emulator.TitleChanged += (_, _) => TitleChanged?.Invoke(this, EventArgs.Empty);
         Emulator.Bell += (_, _) => Bell?.Invoke(this, EventArgs.Empty);
@@ -113,14 +117,22 @@ public sealed class TerminalSession : IDisposable
 
     public void Send(string text) => Send(Encoding.UTF8.GetBytes(text));
 
-    public void Resize(int columns, int rows)
+    public void Resize(int columns, int rows) => Resize(columns, rows, null, null);
+
+    /// <summary>
+    /// Resizes; <paramref name="capture"/> and <paramref name="restore"/> run under <see cref="SyncRoot"/> around the
+    /// change so that a view can keep positions in the primary buffer on their text.
+    /// </summary>
+    internal void Resize(int columns, int rows, Func<BufferPosition[]>? capture, Action<BufferPosition[]>? restore)
     {
         columns = Math.Max(1, columns);
         rows = Math.Max(1, rows);
         lock (SyncRoot)
         {
             if (Emulator.Columns == columns && Emulator.Rows == rows) return;
-            Emulator.Resize(columns, rows);
+            var positions = capture?.Invoke() ?? [];
+            Emulator.Resize(columns, rows, positions);
+            restore?.Invoke(positions);
         }
 
         connection.Resize(columns, rows);

@@ -229,6 +229,7 @@ public sealed class ConsoleTerminalHost : ITerminalHost
     internal void Restore()
     {
         if (Interlocked.Exchange(ref restored, 1) != 0) return;
+        platform.RestoreInput();
         bool locked = writeGate.TryEnter(TimeSpan.FromMilliseconds(500));
         try
         {
