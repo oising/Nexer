@@ -61,9 +61,11 @@ public readonly record struct TerminalInputModes(
     bool BracketedPaste = false,
     bool AlternateScroll = false);
 
+/// <param name="Explicit">Saved by the application, rather than the initial state.</param>
+/// <param name="AfterText">Right after printed text, so that blanks before it are spaces and not empty cells.</param>
 internal readonly record struct SavedCursor(
     int Column, int Row, CellStyle Style, bool Origin, bool AutoWrap, bool WrapPending,
-    byte G0, byte G1, byte G2, byte G3, int GlIndex, bool Explicit = false);
+    byte G0, byte G1, byte G2, byte G3, int GlIndex, bool Explicit = false, bool AfterText = false);
 
 /// <summary>Where the primary screen's cursor is while the alternate screen is shown.</summary>
 internal readonly record struct PrimaryCursor(int Column, int Row, bool WrapPending);

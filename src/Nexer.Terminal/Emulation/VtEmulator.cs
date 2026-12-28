@@ -29,6 +29,7 @@ public sealed partial class VtEmulator : IVtSink
     private Rune? lastPrinted;
     private SavedCursor savedPrimary, savedAlternate;
     private PrimaryCursor primaryCursor;
+    private (int Column, int Row) printedEnd = (-1, -1); // where the cursor was after the last printed character
 
     public VtEmulator(int columns, int rows, VtEmulatorOptions? options = null)
     {
@@ -204,7 +205,10 @@ public sealed partial class VtEmulator : IVtSink
         else if (savedPrimary.Explicit)
         {
             var saved = ToScreen(positions[1]);
-            savedPrimary = savedPrimary with { Row = saved.Row, Column = saved.Column, WrapPending = saved.WrapPending };
+            // In empty space it stays in the last column; a wrap would put the next character on the row below.
+            bool wrap = saved.WrapPending &&
+                (savedPrimary.AfterText || savedPrimary.WrapPending || !primary[saved.Row][saved.Column].IsBlank);
+            savedPrimary = savedPrimary with { Row = saved.Row, Column = saved.Column, WrapPending = wrap };
         }
 
         return ToScreen(positions[0]);
@@ -344,6 +348,7 @@ public sealed partial class VtEmulator : IVtSink
         CursorColumn = Math.Min(anchorColumn + width, columns - 1);
         WrapPending = AutoWrap && anchorColumn + width >= columns;
         if (!AutoWrap && anchorColumn + width >= columns) CursorColumn = columns - 1;
+        printedEnd = (CursorColumn, CursorRow);
     }
 
     private static string RunesToString(ReadOnlySpan<Rune> runes)
@@ -739,7 +744,8 @@ public sealed partial class VtEmulator : IVtSink
 
     private void SaveCursor() =>
         SavedSlot = new(CursorColumn, CursorRow, CurrentStyle, OriginMode, AutoWrap, WrapPending,
-            charsets[0], charsets[1], charsets[2], charsets[3], glIndex, Explicit: true);
+            charsets[0], charsets[1], charsets[2], charsets[3], glIndex, Explicit: true,
+            AfterText: printedEnd == (CursorColumn, CursorRow));
 
     private void RestoreCursor()
     {

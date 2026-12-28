@@ -299,6 +299,30 @@ public class ReflowTests
     }
 
     [Fact]
+    public void SavedCursorInEmptySpaceDoesNotWrap()
+    {
+        foreach (int[] widths in new int[][] { [4], [7, 5, 4], [4, 10, 4] })
+        {
+            var vt = Create(10, 4, "abc\e[1;5H\e7\e[2;1Hx");
+            foreach (int width in widths) vt.Resize(width, 4);
+            vt.Feed("\e8!");
+            Assert.Equal("abc!\nx\n\n", vt.GetText());
+
+            // After a space that was printed, it does.
+            vt = Create(10, 4, "abc \e7\e[3;1Hx");
+            foreach (int width in widths) vt.Resize(width, 4);
+            vt.Feed("\e8!");
+            Assert.Equal("abc\n!\nx\n", vt.GetText());
+        }
+
+        // Nor may it overwrite the last character of a full row.
+        var full = Create(10, 4, "abcd\e[2;1H\e[1;5H\e7");
+        full.Resize(4, 4);
+        full.Feed("\e8!");
+        Assert.Equal("abcd\n!\n\n", full.GetText());
+    }
+
+    [Fact]
     public void CursorSavedAtHomeFollowsItsText()
     {
         var vt = Create(4, 2, "abcdefghij\e[H\e7\e[2;3H");
