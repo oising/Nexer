@@ -38,6 +38,7 @@ public sealed class TerminalLine
     private TerminalCell[] cells;
     private bool wrapped;
     private int wrapPadding;
+    private TerminalCell[]? clipped;
 
     public TerminalLine(int columns, CellStyle style = default)
     {
@@ -67,6 +68,15 @@ public sealed class TerminalLine
         wrapPadding = padding;
     }
 
+    /// <summary>
+    /// A one-column row for a wide character, which is too narrow to show it: a blank that remembers the character's
+    /// two cells until something else is written there.
+    /// </summary>
+    internal static TerminalLine Clip(ReadOnlySpan<TerminalCell> wide) =>
+        new(1, wide[0].Style) { clipped = wide.ToArray() };
+
+    internal ReadOnlySpan<TerminalCell> Clipped => clipped;
+
     /// <summary>Cells that hold text: all of them, less the padding of a wrapped line that is still blank.</summary>
     internal int ContentLength
     {
@@ -87,12 +97,16 @@ public sealed class TerminalLine
     {
         get
         {
-            var tail = cells[^1].Style;
             int length = cells.Length;
+            if (clipped is not null || !cells[^1].IsBlank) return length;
+            var tail = cells[^1].Style;
             while (length > 0 && cells[length - 1].IsBlank && BlanksLookAlike(cells[length - 1].Style, tail)) length--;
             return length;
         }
     }
+
+    /// <summary>The style of the blanks at the end of the line, to extend them with; default when it ends in text.</summary>
+    internal CellStyle TailStyle => cells[^1].IsBlank && clipped is null ? cells[^1].Style : default;
 
     internal static bool LooksDefault(CellStyle style) => BlanksLookAlike(style, default);
 
@@ -111,7 +125,7 @@ public sealed class TerminalLine
     {
         int old = cells.Length;
         if (columns == old) return;
-        var tail = cells[^1].Style;
+        var tail = TailStyle;
         Array.Resize(ref cells, columns);
         if (columns > old && !LooksDefault(tail)) Array.Fill(cells, TerminalCell.Blank(tail), old, columns - old);
     }
@@ -124,6 +138,7 @@ public sealed class TerminalLine
     {
         if (columns == cells.Length) return;
         int old = cells.Length;
+        clipped = null;
         Array.Resize(ref cells, columns);
         if (columns < old)
         {
@@ -142,6 +157,8 @@ public sealed class TerminalLine
         start = Math.Clamp(start, 0, cells.Length);
         int end = Math.Clamp(start + count, start, cells.Length);
         if (start == end) return;
+        clipped = null;
+        wrapPadding = Math.Min(wrapPadding, cells.Length - end); // as in Write, and in ConPTY
         FixLeft(start);
         FixRight(end);
         Array.Fill(cells, TerminalCell.Blank(style), start, end - start);
@@ -149,6 +166,7 @@ public sealed class TerminalLine
 
     internal void Clear(CellStyle style)
     {
+        clipped = null;
         Array.Fill(cells, TerminalCell.Blank(style));
         Wrapped = false;
     }
@@ -158,6 +176,9 @@ public sealed class TerminalLine
     {
         if (column < 0 || column >= cells.Length || count <= 0) return;
         count = Math.Min(count, cells.Length - column);
+        clipped = null;
+        // Text moves into the padding.
+        if (column < cells.Length - wrapPadding) wrapPadding = Math.Max(0, wrapPadding - count);
         FixLeft(column);
         Array.Copy(cells, column, cells, column + count, cells.Length - column - count);
         Array.Fill(cells, TerminalCell.Blank(style), column, count);
@@ -169,6 +190,7 @@ public sealed class TerminalLine
     {
         if (column < 0 || column >= cells.Length || count <= 0) return;
         count = Math.Min(count, cells.Length - column);
+        clipped = null;
         FixLeft(column);
         FixRight(column + count);
         Array.Copy(cells, column + count, cells, column, cells.Length - column - count);
@@ -179,6 +201,9 @@ public sealed class TerminalLine
     internal void Write(int column, TerminalCell cell, int width)
     {
         if (column < 0 || column >= cells.Length) return;
+        clipped = null;
+        // What is written into the padding is text, even a space.
+        wrapPadding = Math.Clamp(cells.Length - column - width, 0, wrapPadding);
         FixLeft(column);
         FixRight(column + width);
         if (width == 2 && column + 1 < cells.Length)
@@ -198,6 +223,7 @@ public sealed class TerminalLine
         other.cells.CopyTo(cells, 0);
         wrapped = other.wrapped;
         wrapPadding = other.wrapPadding;
+        clipped = other.clipped;
     }
 
     // A boundary at `column` must not cut a wide pair: the surviving half becomes a default blank (as CellSurface does).
@@ -391,6 +417,7 @@ public sealed partial class TerminalBuffer
     {
         columns = Math.Max(1, columns);
         rows = Math.Max(1, rows);
+        ResizeGeneration++;
         if (columns != Columns)
         {
             Columns = columns;

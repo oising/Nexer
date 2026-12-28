@@ -685,10 +685,12 @@ public sealed partial class VtEmulator : IVtSink
     }
 
     // What is written to a row after erasing all of it, such as the next state of a progress line, does not continue the
-    // row above.
+    // row above, nor does the row below continue it.
     private void EndWrapIfErased(int column, int count)
     {
-        if (column == 0 && count >= Columns) Buffer.EndWrapInto(CursorRow);
+        if (column != 0 || count < Columns) return;
+        Buffer.EndWrapInto(CursorRow);
+        Buffer.EndWrapInto(CursorRow + 1);
     }
 
     private void EraseLine(int mode)

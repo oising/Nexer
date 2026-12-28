@@ -11,14 +11,14 @@ internal record struct BufferPosition(int Line, int Column);
 
 public sealed partial class TerminalBuffer
 {
-    /// <summary>Incremented by every reflow, which moves text to other combined-view positions.</summary>
-    internal long ReflowGeneration { get; private set; }
+    /// <summary>Incremented by every resize, which can cut text or move it to other combined-view positions.</summary>
+    internal long ResizeGeneration { get; private set; }
 
     /// <summary>
     /// Re-wraps soft-wrapped lines of the scrollback and the screen to a new width, and moves
-    /// <paramref name="positions"/> along with their text. Entries 0 and 1 are the cursor and the saved cursor, which
-    /// may end up just past a full row. A position may land in the scrollback, or become negative when its line is
-    /// evicted from there.
+    /// <paramref name="positions"/> along with their text. Entry 0 is the cursor. A position after the text may end
+    /// up just past a full row, and one may land in the scrollback, or become negative when its line is evicted from
+    /// there.
     /// </summary>
     /// <param name="matchConPty">
     /// Lay the screen out as ConPTY lays out its own copy, which has no scrollback: the screen is wrapped on its own
@@ -96,7 +96,7 @@ public sealed partial class TerminalBuffer
         lines = screen;
         Columns = columns;
         Rows = rows;
-        ReflowGeneration++;
+        ResizeGeneration++;
         for (int i = 0; i < positions.Length; i++) positions[i] = moved[i] with { Line = moved[i].Line - evicted };
     }
 
@@ -107,12 +107,14 @@ public sealed partial class TerminalBuffer
         List<TerminalLine> output)
     {
         var final = GetCombined(end);
-        var tail = final.Cells[^1].Style;
+        var tail = final.TailStyle;
         int finalLength = continues ? final.ContentLength : final.TrimmedLength;
         if (positions[0].Line == end) finalLength = Math.Max(finalLength, Math.Min(positions[0].Column, final.Length));
 
         int origin = output.Count;
-        if (first == end && finalLength <= columns && !continues)
+        bool cursorAfterText = MatchConPtyLayout && positions[0].Line == end && positions[0].Column >= finalLength;
+        if (first == end && finalLength <= columns && !continues && !(cursorAfterText && finalLength == columns) &&
+            (final.Clipped.IsEmpty || columns == 1))
         {
             final.Wrapped = false;
             if (!TerminalLine.LooksDefault(tail)) final.Fit(columns);
@@ -120,7 +122,7 @@ public sealed partial class TerminalBuffer
             for (int i = 0; i < positions.Length; i++)
             {
                 if (positions[i].Line == end)
-                    moved[i] = new BufferPosition(origin, Math.Min(positions[i].Column, i < 2 ? columns : columns - 1));
+                    moved[i] = new BufferPosition(origin, Math.Min(positions[i].Column, columns));
             }
 
             return 0;
@@ -134,49 +136,53 @@ public sealed partial class TerminalBuffer
         for (int index = first; index <= end; index++)
         {
             var line = GetCombined(index);
-            int length = index == end ? finalLength : line.ContentLength;
+            var text = line.Clipped.IsEmpty ? line.Cells[..(index == end ? finalLength : line.ContentLength)] : line.Clipped;
             if (index == oldTop) topOffset = scratch.Count;
             for (int i = 0; i < positions.Length; i++)
             {
-                if (positions[i].Line == index) offsets[i] = scratch.Count + Math.Min(Math.Max(0, positions[i].Column), length);
+                if (positions[i].Line == index) offsets[i] = scratch.Count + (positions[i].Column >= line.Length ? text.Length : Math.Clamp(positions[i].Column, 0, text.Length));
             }
 
-            scratch.AddRange(line.Cells[..length]);
+            scratch.AddRange(text);
         }
 
         var cells = CollectionsMarshal.AsSpan(scratch);
         int start = 0, topRow = 0;
+        bool more;
         do
         {
-            var row = new TerminalLine(columns, tail);
+            TerminalLine row;
             int next = Math.Min(start + columns, cells.Length), used;
             if (columns == 1 && start < cells.Length && cells[start].IsWide)
             {
-                // A wide character cannot fit at all: clipped to a blank, as when printing.
-                row[0] = TerminalCell.Blank(cells[start].Style);
+                // A wide character cannot fit at all: shown as a blank, as when printing, until there is room again.
                 next = Math.Min(start + 2, cells.Length);
+                row = TerminalLine.Clip(cells[start..next]);
                 used = 1;
             }
             else
             {
                 if (next < cells.Length && next > start + 1 && cells[next].IsContinuation && cells[next - 1].IsWide) next--;
                 used = next - start;
+                row = new TerminalLine(columns, tail);
                 row.CopyCells(cells[start..next]);
             }
 
             bool lastRow = next >= cells.Length;
-            if (!lastRow || continues) row.MarkWrapped(columns - used);
+            // ConPTY moves a cursor that ends up after a full row to a new one.
+            more = !lastRow || (cursorAfterText && used == columns);
+            if (more || continues) row.MarkWrapped(columns - used);
             for (int i = 0; i < offsets.Length; i++)
             {
-                if (offsets[i] >= start && (offsets[i] < next || lastRow))
-                    moved[i] = new BufferPosition(output.Count, Math.Min(offsets[i] - start, i < 2 ? columns : columns - 1));
+                if (offsets[i] >= start && (offsets[i] < next || !more))
+                    moved[i] = new BufferPosition(output.Count, Math.Min(offsets[i] - start, columns));
             }
 
             if (topOffset >= start) topRow = output.Count - origin;
             output.Add(row);
             start = next;
         }
-        while (start < cells.Length);
+        while (more);
 
         return topRow;
     }

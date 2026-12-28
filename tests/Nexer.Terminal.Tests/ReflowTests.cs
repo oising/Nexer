@@ -245,12 +245,24 @@ public class ReflowTests
             string expected = Joined(vt);
             for (int i = 0; i < 12; i++)
             {
-                vt.Resize(random.Next(2, 40), random.Next(1, 15));
+                vt.Resize(random.Next(1, 40), random.Next(1, 15));
+                if (vt.Columns == 1) continue; // wide characters are hidden, but must come back
                 Assert.Equal(expected, Joined(vt));
                 Assert.All(Enumerable.Range(0, vt.Rows), row => Assert.Equal(vt.Columns, vt.Buffer[row].Length));
-                // Right after the marker, or on it: with a wrap pending, or once ConPTY has forgotten one.
-                string at = vt.Buffer[vt.CursorRow][vt.CursorColumn].Text;
-                if (at != "|") Assert.Equal("|", vt.Buffer[vt.CursorRow][vt.CursorColumn - 1].Text);
+                // Right after the marker (on ConPTY perhaps in the next row), or on it: with a wrap pending, or once
+                // ConPTY has forgotten one.
+                var cursorRow = vt.Buffer[vt.CursorRow];
+                if (vt.CursorColumn == 0 && cursorRow[0].Text != "|")
+                {
+                    Assert.True(vt.MatchConPtyLayout);
+                    var above = vt.Buffer.GetCombined(vt.Buffer.ScrollbackCount + vt.CursorRow - 1);
+                    Assert.Equal("|", above[above.ContentLength - 1].Text);
+                }
+                else if (cursorRow[vt.CursorColumn].Text != "|")
+                {
+                    Assert.Equal("|", cursorRow[vt.CursorColumn - 1].Text);
+                }
+
                 _ = vt.Screen;
             }
         }
@@ -330,6 +342,97 @@ public class ReflowTests
         vt = Create(4, 3, "abcdefgh" + erase, conPty: true);
         vt.Resize(10, 3);
         Assert.Equal("abcdX\n\n", vt.GetText());
+    }
+
+    [Fact]
+    public void RowErasedByEraseLineIsNotJoined()
+    {
+        var vt = Create(4, 3, "abcdefgh\e[2;1H\e[2Kxyz");
+        vt.Resize(10, 3);
+        Assert.Equal("abcd\nxyz\n", vt.GetText());
+    }
+
+    [Theory]
+    [InlineData("\e[1J")]
+    [InlineData("\e[1K")]
+    [InlineData("\r\e[3X")]
+    public void ErasedRowDoesNotContinueOnTheNext(string erase)
+    {
+        var vt = Create(3, 3, "abcdef\e[1;3H" + erase);
+        vt.Resize(6, 3);
+        Assert.Equal("\ndef\n", vt.GetText());
+    }
+
+    [Fact]
+    public void OnlyBlankTailsExtendTheirColour()
+    {
+        var red = TerminalColor.Indexed(1);
+        var vt = Create(5, 4, "abcd\e[41me\e[0m\r\nx\e[41m\e[K\e[0m");
+        vt.Resize(8, 4);
+        Assert.Equal(red, vt.Buffer[0][4].Style.Background);
+        Assert.Equal(default, vt.Buffer[0][5].Style);
+        Assert.Equal(red, vt.Buffer[1][7].Style.Background);
+        vt.Resize(3, 4);
+        Assert.Equal(red, vt.Buffer[1][1].Style.Background);
+        Assert.Equal(default, vt.Buffer[1][2].Style);
+    }
+
+    [Fact]
+    public void WideCharactersSurviveWidthOne()
+    {
+        var vt = Create(4, 4, "a\e[31m中\e[0mb");
+        vt.Resize(1, 4);
+        Assert.Equal("a\n\nb\n", vt.GetText());
+        vt.Resize(1, 5);
+        vt.Resize(4, 4);
+        Assert.Equal("a中b", vt.GetRowText(0));
+        Assert.True(vt.Buffer[0][2].IsContinuation);
+        Assert.Equal(TerminalColor.Indexed(1), vt.Buffer[0][1].Style.Foreground);
+        Assert.Equal((3, 0), Cursor(vt));
+
+        // Alone on its line, and gone once something else is written there.
+        vt = Create(4, 4, "中\r\n文\r\nx");
+        vt.Resize(1, 4);
+        vt.Feed("\e[1;1H ");
+        vt.Resize(4, 4);
+        Assert.Equal("\n文\nx\n", vt.GetText());
+    }
+
+    [Fact]
+    public void TextWrittenIntoWideCharacterPaddingIsKept()
+    {
+        var vt = Create(4, 4, "abc中\e[1;4H ");
+        vt.Resize(8, 4);
+        Assert.Equal("abc 中", vt.GetRowText(0));
+
+        // An erased cell counts as written too.
+        vt = Create(4, 4, "abc中\e[1;4H\e[X");
+        vt.Resize(8, 4);
+        Assert.Equal("abc 中", vt.GetRowText(0));
+
+        // Inserting moves a space into the padding.
+        vt = Create(4, 4, "ab 中\e[1;1H\e[@");
+        vt.Resize(8, 4);
+        Assert.Equal(" ab 中", vt.GetRowText(0));
+    }
+
+    [Theory]
+    [InlineData("abcde")]
+    [InlineData("abcdefghij")]
+    public void ConPtyMovesTheCursorOffAFullRow(string text)
+    {
+        var vt = Create(12, 6, text, conPty: true);
+        vt.Resize(5, 6);
+        Assert.Equal((0, text.Length / 5), Cursor(vt));
+        Assert.False(vt.WrapPending);
+        vt.Resize(12, 6);
+        Assert.Equal((text.Length, 0), Cursor(vt));
+        Assert.Equal(text, vt.GetRowText(0));
+
+        vt = Create(12, 6, text);
+        vt.Resize(5, 6);
+        Assert.Equal((4, text.Length / 5 - 1), Cursor(vt));
+        Assert.True(vt.WrapPending);
     }
 
     // Recorded like the layouts below: ConPTY's wrap marks survive most changes to the rows after them.

@@ -31,7 +31,7 @@ public class Terminal : Widget
     private TerminalMouseButton heldButton;
     private (int Line, int Column)? selectionAnchor, selectionEnd;
     private TerminalBuffer? selectionBuffer;
-    private long selectionDiscarded, selectionReflow;
+    private long selectionDiscarded, selectionResize;
     private bool selecting;
 
     public Terminal()
@@ -203,23 +203,62 @@ public class Terminal : Widget
             SyncSelection(emulator.Buffer);
             if (emulator.IsAlternateScreen) return [];
             var top = new BufferPosition(Math.Max(0, emulator.Buffer.ScrollbackCount - scrollOffset), 0);
+            TrimSelectionEnd(emulator.Buffer);
             return selectionAnchor is { } anchor && selectionEnd is { } end
                 ? [top, new(anchor.Line, anchor.Column), new(end.Line, end.Column)]
                 : [top];
         },
         positions =>
         {
-            if (positions.Length == 0) return;
             var buffer = target.Emulator.Buffer;
+            if (positions.Length == 0)
+            {
+                // The alternate screen does not reflow; rows it lost at the top are in DiscardedLines.
+                selectionResize = buffer.ResizeGeneration;
+                SyncSelection(buffer);
+                CutSelection(buffer.Rows);
+                return;
+            }
+
             if (offset > 0) offset = Math.Clamp(buffer.ScrollbackCount - positions[0].Line, 0, buffer.ScrollbackCount);
             selectionDiscarded = buffer.DiscardedLines;
-            selectionReflow = buffer.ReflowGeneration;
+            selectionResize = buffer.ResizeGeneration;
             if (positions.Length == 3)
             {
                 SetSelection((positions[1].Line, positions[1].Column), (positions[2].Line, positions[2].Column));
+                CutSelection(buffer.ScrollbackCount + buffer.Rows);
             }
         });
         if (offset != scrollOffset) ScrollOffset = offset;
+    }
+
+    // An end in the padding of a wrapped line would move to the first character of the next row, selecting it too.
+    private void TrimSelectionEnd(TerminalBuffer buffer)
+    {
+        if (selectionAnchor is not { } anchor || selectionEnd is not { } end) return;
+        bool reversed = Compare(anchor, end) > 0;
+        var last = reversed ? anchor : end;
+        if (last.Line >= buffer.ScrollbackCount + buffer.Rows) return;
+        var line = buffer.GetCombined(last.Line);
+        if (!line.Wrapped || last.Column < line.ContentLength) return;
+        last.Column = line.ContentLength - 1;
+        if (Compare(reversed ? end : anchor, last) > 0) ResetSelection(); // nothing but padding
+        else if (reversed) selectionAnchor = last;
+        else selectionEnd = last;
+    }
+
+    // Rows below the cursor are cut when the screen gets shorter.
+    private void CutSelection(int lines)
+    {
+        if (selectionAnchor is not { } anchor || selectionEnd is not { } end) return;
+        if (anchor.Line >= lines && end.Line >= lines)
+        {
+            ResetSelection();
+            return;
+        }
+
+        if (anchor.Line >= lines) selectionAnchor = (lines - 1, int.MaxValue);
+        if (end.Line >= lines) selectionEnd = (lines - 1, int.MaxValue);
     }
 
     protected override void OnSizeChanged()
@@ -492,17 +531,17 @@ public class Terminal : Widget
         {
             selectionBuffer = buffer;
             selectionDiscarded = discarded;
-            selectionReflow = buffer.ReflowGeneration;
+            selectionResize = buffer.ResizeGeneration;
             return;
         }
 
-        // A reflow that did not go through ResizeSession moved the text to unknown positions.
-        if (!ReferenceEquals(buffer, selectionBuffer) || buffer.ReflowGeneration != selectionReflow)
+        // A resize that did not go through ResizeSession cut the text or moved it to unknown positions.
+        if (!ReferenceEquals(buffer, selectionBuffer) || buffer.ResizeGeneration != selectionResize)
         {
             ResetSelection();
             selectionBuffer = buffer;
             selectionDiscarded = discarded;
-            selectionReflow = buffer.ReflowGeneration;
+            selectionResize = buffer.ResizeGeneration;
             return;
         }
 

@@ -467,10 +467,10 @@ public class TerminalWidgetTests
         Assert.False(driver.Style(1, 5).Flags.HasFlag(CellStyleFlags.Inverse));
     });
 
-    private static (UiDriver Driver, TerminalWindow Window, TerminalSession Session, FakeChild Child) CreateNarrow()
+    private static (UiDriver Driver, TerminalWindow Window, TerminalSession Session, FakeChild Child) CreateNarrow(bool reflow = true)
     {
         var child = new FakeChild();
-        var session = new TerminalSession(child.Connection, 38, 8);
+        var session = new TerminalSession(child.Connection, 38, 8, new VtEmulatorOptions { ReflowOnResize = reflow });
         session.Start();
         var window = new TerminalWindow(session, "Shell") { Centered = false, X = 0, Y = 0, Width = 40, Height = 10 };
         var app = new Application();
@@ -532,6 +532,85 @@ public class TerminalWidgetTests
         session.Resize(20, 8);
         driver.Pump();
         Assert.Equal(string.Empty, window.Terminal.SelectedText);
+    });
+
+    [Theory]
+    [InlineData(true, 38, 4)]
+    [InlineData(false, 38, 4)]
+    [InlineData(false, 20, 8)]
+    public void AnyResizeOutsideTheControlClearsTheSelection(bool reflow, int columns, int rows) => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow(reflow);
+        using var _ = child;
+        using var __ = session;
+        await ShowAsync(driver, session, child, "1\r\n2\r\n3\r\n4\r\n5\r\nhello\e[H", "hello");
+        driver.Drag(1, 7, 5, 7);
+        Assert.Equal("hello", window.Terminal.SelectedText);
+        session.Resize(columns, rows);
+        driver.Pump();
+        Assert.Equal(string.Empty, window.Terminal.SelectedText);
+        Assert.False(driver.Style(1, 7).Flags.HasFlag(CellStyleFlags.Inverse));
+    });
+
+    [Fact]
+    public void SelectionOnRowsCutByTheControlIsCleared() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow();
+        using var _ = child;
+        using var __ = session;
+        await ShowAsync(driver, session, child, "1\r\n2\r\n3\r\n4\r\n5\r\nhello\e[H", "hello");
+        driver.Drag(1, 7, 5, 7);
+        window.Height = 6;
+        driver.Pump();
+        window.Height = 10;
+        driver.Pump();
+        Assert.Equal(string.Empty, window.Terminal.SelectedText);
+        Assert.False(driver.Style(1, 7).Flags.HasFlag(CellStyleFlags.Inverse));
+    });
+
+    [Fact]
+    public void SelectionOnTheAlternateScreenSurvivesTheControlsResize() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow();
+        using var _ = child;
+        using var __ = session;
+        await ShowAsync(driver, session, child, "\e[?1049hhello", "hello");
+        driver.Drag(1, 2, 5, 2);
+        window.Width = 42;
+        driver.Pump();
+        Assert.Equal("hello", window.Terminal.SelectedText);
+        Assert.True(driver.Style(1, 2).Flags.HasFlag(CellStyleFlags.Inverse));
+    });
+
+    [Fact]
+    public void SelectionEndingInWrapPaddingGainsNoText() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow();
+        using var _ = child;
+        using var __ = session;
+        await ShowAsync(driver, session, child, new string('a', 37) + "中b", "中b");
+        driver.Drag(1, 2, 38, 2);
+        Assert.Equal(new string('a', 37), window.Terminal.SelectedText);
+        window.Width = 44;
+        driver.Pump();
+        Assert.Equal("中", driver.Row(2, 38, 2).Trim());
+        Assert.True(driver.Style(37, 2).Flags.HasFlag(CellStyleFlags.Inverse));
+        Assert.False(driver.Style(38, 2).Flags.HasFlag(CellStyleFlags.Inverse));
+    });
+
+    [Fact]
+    public void SelectionStartingAfterTheTextGainsNoText() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow();
+        using var _ = child;
+        using var __ = session;
+        await ShowAsync(driver, session, child, new string('a', 20) + "\r\nworld", "world");
+        driver.Drag(30, 2, 5, 3);
+        Assert.Equal("\nworld", window.Terminal.SelectedText);
+        window.Width = 22; // the text now ends exactly at the border
+        driver.Pump();
+        Assert.False(driver.Style(20, 2).Flags.HasFlag(CellStyleFlags.Inverse));
+        Assert.True(driver.Style(1, 3).Flags.HasFlag(CellStyleFlags.Inverse));
     });
 
     [Fact]
