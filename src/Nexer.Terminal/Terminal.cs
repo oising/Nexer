@@ -197,10 +197,12 @@ public class Terminal : Widget
     {
         if (session is not { } target || Width <= 0 || Height <= 0) return;
         int offset = scrollOffset;
+        bool cut = false;
         target.Resize(Width, Height, () =>
         {
             var emulator = target.Emulator;
             SyncSelection(emulator.Buffer);
+            cut = Width < emulator.Columns && (emulator.IsAlternateScreen || !emulator.ReflowOnResize);
             if (emulator.IsAlternateScreen) return [];
             var top = new BufferPosition(Math.Max(0, emulator.Buffer.ScrollbackCount - scrollOffset), 0);
             TrimSelectionEnd(emulator.Buffer);
@@ -215,8 +217,10 @@ public class Terminal : Widget
             {
                 // The alternate screen does not reflow; rows it lost at the top are in DiscardedLines.
                 selectionResize = buffer.ResizeGeneration;
+                cut |= buffer.DiscardedLines != selectionDiscarded;
                 SyncSelection(buffer);
-                CutSelection(buffer.Rows);
+                cut |= CutSelection(buffer.Rows);
+                if (cut) RefreshSelectedText();
                 return;
             }
 
@@ -226,7 +230,9 @@ public class Terminal : Widget
             if (positions.Length == 3)
             {
                 SetSelection((positions[1].Line, positions[1].Column), (positions[2].Line, positions[2].Column));
-                CutSelection(buffer.ScrollbackCount + buffer.Rows);
+                cut |= positions[1].Line < 0 || positions[2].Line < 0;
+                cut |= CutSelection(buffer.ScrollbackCount + buffer.Rows);
+                if (cut) RefreshSelectedText();
             }
         });
         if (offset != scrollOffset) ScrollOffset = offset;
@@ -248,17 +254,28 @@ public class Terminal : Widget
     }
 
     // Rows below the cursor are cut when the screen gets shorter.
-    private void CutSelection(int lines)
+    private bool CutSelection(int lines)
     {
-        if (selectionAnchor is not { } anchor || selectionEnd is not { } end) return;
+        if (selectionAnchor is not { } anchor || selectionEnd is not { } end) return false;
+        if (anchor.Line < lines && end.Line < lines) return false;
         if (anchor.Line >= lines && end.Line >= lines)
         {
             ResetSelection();
-            return;
+            return true;
         }
 
         if (anchor.Line >= lines) selectionAnchor = (lines - 1, int.MaxValue);
         if (end.Line >= lines) selectionEnd = (lines - 1, int.MaxValue);
+        return true;
+    }
+
+    // Text that a resize removed is no longer selected.
+    private void RefreshSelectedText()
+    {
+        if (selecting || selectionAnchor is null || SelectedText.Length == 0) return;
+        string text = ExtractSelection();
+        if (text.Length == 0) ResetSelection();
+        else SelectedText = text;
     }
 
     protected override void OnSizeChanged()

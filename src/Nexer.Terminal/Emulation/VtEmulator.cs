@@ -122,6 +122,8 @@ public sealed partial class VtEmulator : IVtSink
 
     public void Resize(int columns, int rows) => Resize(columns, rows, []);
 
+    internal bool ReflowOnResize => options.ReflowOnResize;
+
     /// <summary>
     /// Resizes and moves <paramref name="track"/>, positions in the primary buffer's combined view, along with the
     /// text they refer to. A line that left the scrollback becomes negative.
@@ -136,7 +138,7 @@ public sealed partial class VtEmulator : IVtSink
         // The primary screen follows its own cursor: the live one, or the one it had when the alternate screen opened.
         // The saved cursor may be elsewhere, or never set (modes 47 and 1047 do not save it).
         var cursor = IsAlternateScreen ? primaryCursor : new PrimaryCursor(CursorColumn, CursorRow, WrapPending);
-        bool reflow = options.ReflowOnResize && (columns != Columns || MatchConPtyLayout);
+        bool reflow = ReflowOnResize && (columns != Columns || MatchConPtyLayout);
         if (reflow)
         {
             cursor = ResizeWithReflow(columns, rows, cursor, track);

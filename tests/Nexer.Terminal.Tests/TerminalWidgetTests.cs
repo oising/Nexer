@@ -569,6 +569,59 @@ public class TerminalWidgetTests
     });
 
     [Fact]
+    public void SelectedTextFollowsASelectionCutByAShorterControl() => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow();
+        using var _ = child;
+        using var __ = session;
+        // Without scrollback on the alternate screen, the rows below the cursor are lost.
+        await ShowAsync(driver, session, child, "\e[?1049hone\r\ntwo\r\nthree\e[H", "three");
+        driver.Drag(1, 2, 5, 4);
+        Assert.Equal("one\ntwo\nthree", window.Terminal.SelectedText);
+        window.Height = 4;
+        driver.Pump();
+        Assert.Equal(2, session.Emulator.Rows);
+        Assert.Equal("one\ntwo", window.Terminal.SelectedText);
+    });
+
+    [Fact]
+    public void SelectedTextFollowsASelectionCutByEviction() => UiThread.Run(async () =>
+    {
+        using var child = new FakeChild();
+        using var session = new TerminalSession(child.Connection, 38, 8, new VtEmulatorOptions { ScrollbackLines = 1 });
+        session.Start();
+        var window = new TerminalWindow(session, "Shell") { Centered = false, X = 0, Y = 0, Width = 40, Height = 10 };
+        var app = new Application();
+        app.Windows.Add(window);
+        var driver = new UiDriver(app, 60, 20);
+        string text = string.Join("\r\n", Enumerable.Range(0, 8).Select(i => $"L{i} " + new string('x', 27)));
+        await ShowAsync(driver, session, child, text, "L7");
+        driver.Drag(1, 2, 2, 9);
+        Assert.StartsWith("L0 ", window.Terminal.SelectedText);
+
+        window.Width = 22; // 16 rows, of which 9 stay
+        driver.Pump();
+        string x = new('x', 27);
+        Assert.Equal($"{x[..10]}\nL4 {x}\nL5 {x}\nL6 {x}\nL7", window.Terminal.SelectedText);
+    });
+
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "\e[?1049h")]
+    public void SelectedTextFollowsRowsCutNarrower(bool reflow, string prefix) => UiThread.Run(async () =>
+    {
+        var (driver, window, session, child) = CreateNarrow(reflow);
+        using var _ = child;
+        using var __ = session;
+        await ShowAsync(driver, session, child, prefix + "0123456789012345678901234", "234");
+        driver.Drag(1, 2, 25, 2);
+        Assert.Equal(25, window.Terminal.SelectedText.Length);
+        window.Width = 22;
+        driver.Pump();
+        Assert.Equal("01234567890123456789", window.Terminal.SelectedText);
+    });
+
+    [Fact]
     public void SelectionOnTheAlternateScreenSurvivesTheControlsResize() => UiThread.Run(async () =>
     {
         var (driver, window, session, child) = CreateNarrow();
