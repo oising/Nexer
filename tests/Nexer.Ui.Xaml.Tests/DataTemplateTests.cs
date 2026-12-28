@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using Nexer.Ui.Controls;
 using Nexer.Ui.Data;
 using Nexer.Ui.Markup;
@@ -22,13 +21,11 @@ public sealed class UpperConverter : IValueConverter
 /// <summary>The same document through the Cecil build step and the SRE loader.</summary>
 public class DataTemplateTests
 {
-    private static string ProjectDirectory([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
-
     private static TemplateWindow Create(bool compiled)
     {
         if (compiled) return new TemplateWindow();
         var window = new TemplateWindow(false);
-        XamlLoader.Load(File.ReadAllText(Path.Combine(ProjectDirectory(), "Views", "TemplateWindow.xaml")), window);
+        XamlLoader.Load(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Views", "TemplateWindow.xaml")), window);
         return window;
     }
 
