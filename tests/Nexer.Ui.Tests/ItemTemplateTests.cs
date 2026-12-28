@@ -451,6 +451,101 @@ public class ItemTemplateTests
     }
 
     [Fact]
+    public void AnotherSourceIsMeasuredAgain()
+    {
+        var list = new List
+        {
+            Width = 14,
+            Height = 7,
+            ItemsSource = new[] { new Item("a", 1), new Item("b", 1) },
+            ItemTemplate = new DataTemplate(() =>
+            {
+                var row = new Widget();
+                row.Children.Add(NameLabel());
+                return Bound<int>(row, "Height", (w, v) => w.Height = v, i => i.Value);
+            }),
+        };
+        var d = Start(list);
+        Assert.Equal(["a", "b", ""], Enumerable.Range(2, 3).Select(y => d.Row(y, 1, 13).TrimEnd()));
+
+        list.ItemsSource = Enumerable.Range(0, 5).Select(i => new Item("n" + i, 2)).ToArray();
+        d.Pump();
+        Assert.Equal(["n0", "", "n1", "", "n2", ""], Enumerable.Range(2, 6).Select(y => d.Row(y, 1, 13).TrimEnd()));
+        Assert.Equal((2, 3), (list.VerticalScroller!.Maximum, list.VerticalScroller.BigChange));
+
+        list.ItemsSource = Enumerable.Range(0, 8).Select(i => new Item("m" + i, 1)).ToArray();
+        d.Pump();
+        Assert.Equal(["m0", "m1", "m2"], Enumerable.Range(2, 3).Select(y => d.Row(y, 1, 13).TrimEnd()));
+        Assert.Equal((2, 6), (list.VerticalScroller.Maximum, list.VerticalScroller.BigChange));
+    }
+
+    [Fact]
+    public void ListsOfNullsAreBlankUntilAnItemArrives()
+    {
+        var items = new ObservableCollection<Item?> { null, null };
+        int built = 0;
+        var list = new List
+        {
+            Width = 14,
+            Height = 5,
+            ItemsSource = items,
+            ItemTemplate = new DataTemplate(() =>
+            {
+                built++;
+                return NameLabel();
+            }),
+        };
+        var d = Start(list);
+        list.SelectedIndex = 1;
+        d.Pump();
+        Assert.Equal(0, built);
+        Assert.Equal(d.Theme("tlist.selected"), d.Style(1, 3));
+
+        items[1] = new Item("x");
+        d.Pump();
+        Assert.Equal(["", "x"], Enumerable.Range(2, 2).Select(y => d.Row(y, 1, 13).TrimEnd()));
+    }
+
+    private sealed class LateRow : Widget
+    {
+        public CheckBox Box { get; } = new();
+
+        protected override void OnAttachedToTree()
+        {
+            base.OnAttachedToTree();
+            if (Box.Parent == null) Children.Add(Box);
+        }
+    }
+
+    [Fact]
+    public void WidgetsAddedToARowLaterAreRedrawnToo()
+    {
+        LateRow? row = null;
+        var list = new List
+        {
+            Width = 14,
+            Height = 4,
+            ItemsSource = new[] { new Item("a") },
+            ItemTemplate = new DataTemplate(() => row = new LateRow { Height = 1 }),
+        };
+        var d = Start(list);
+        for (int i = 0; i < 3; i++) d.Application.ProcessPending();
+        int frames = d.Host.PresentCount;
+
+        row!.Box.Checked = true;
+        d.Application.ProcessPending();
+        Assert.Equal(frames + 1, d.Host.PresentCount);
+        Assert.Equal("[" + GraphicsChars.Check + "]", d.Row(2, 1, 3));
+
+        row.Children.Remove(row.Box);
+        for (int i = 0; i < 3; i++) d.Application.ProcessPending();
+        frames = d.Host.PresentCount;
+        row.Box.Checked = false;
+        d.Application.ProcessPending();
+        Assert.Equal(frames, d.Host.PresentCount);
+    }
+
+    [Fact]
     public void RemovingTheWidestRowMovesTheOthersIntoView()
     {
         var items = new ObservableCollection<Item> { new("a-very-long-name") };

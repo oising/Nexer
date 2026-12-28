@@ -24,6 +24,9 @@ internal sealed class TemplateBuild : IDisposable
     /// <summary>Whether a template (and not a component with its own XAML inside one) is being built.</summary>
     public static bool IsActive => s_current?.scope is not null;
 
+    /// <summary>The scope of the template instance being built, or null.</summary>
+    public static NameScope? CurrentScope => s_current?.scope;
+
     /// <summary>Starts building a template declared in the document of <paramref name="root"/>; dispose to end.</summary>
     public static TemplateBuild Begin(NameScope scope, object? root) => new(scope, root);
 

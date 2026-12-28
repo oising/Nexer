@@ -12,7 +12,7 @@ internal sealed class ItemRowsHost : Widget
 {
     private readonly DataTemplate template;
     private readonly List<ItemRow> rows = [];
-    private bool measured, extentStale, syncing;
+    private bool measured, allNull, extentStale, syncing;
     private int selectedY = -1;
     private int version;
     private CellStyle normal, highlight;
@@ -52,7 +52,7 @@ internal sealed class ItemRowsHost : Widget
     /// </summary>
     public bool Measure(int count, Func<int, object?> item)
     {
-        if (measured) return false;
+        if (measured || allNull) return false;
         for (int i = 0; i < count; i++)
         {
             if (item(i) is not { } value) continue;
@@ -62,6 +62,7 @@ internal sealed class ItemRowsHost : Widget
             return RowHeight != 1;
         }
 
+        allNull = true; // Until the items change.
         return false;
     }
 
@@ -74,7 +75,21 @@ internal sealed class ItemRowsHost : Widget
     }
 
     /// <summary>Makes the rows re-read their items at the next <see cref="Sync"/>, even items that are still shown.</summary>
-    public void Refresh() => version++;
+    public void Refresh()
+    {
+        version++;
+        allNull = false;
+    }
+
+    /// <summary>Drops the rows (the control got another source), so that the next <see cref="Measure"/> starts again.</summary>
+    public void Reset()
+    {
+        foreach (var row in rows) Children.Remove(row);
+        rows.Clear();
+        measured = allNull = false;
+        RowHeight = 1;
+        InvalidateExtent();
+    }
 
     /// <summary>Shows <paramref name="visible"/> rows from item <paramref name="first"/> on.</summary>
     public void Sync(int first, int visible, int count, Func<int, object?> item, int selected, int scrollX, CellStyle normalStyle, CellStyle highlightStyle)
@@ -150,17 +165,33 @@ internal sealed class ItemRow : Widget
         bool boundWidth = BindingOperations.GetBindingExpression(root, nameof(Width)) != null ||
             BindingOperations.GetBindingExpression(root, nameof(Bounds)) != null;
         stretches = root is not Label && !boundWidth && (root.Width == 0 || root.Layout != null);
-        RedrawOnChange(root);
         DataContext = item ?? NoItem;
         Visible = item != null;
         Children.Add(root);
     }
 
     // Not every property asks for a redraw when it is set, and a binding can set one while the application is idle.
-    private void RedrawOnChange(Widget widget)
+    private void OnWidgetChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => (Parent as ItemRowsHost)?.OnRowChanged(this);
+
+    /// <inheritdoc/>
+    private protected override void OnDescendantAdded(Widget widget)
     {
-        widget.PropertyChanged += (_, _) => (Parent as ItemRowsHost)?.OnRowChanged(this);
-        foreach (var child in widget.ChildList) RedrawOnChange(child);
+        Watch(widget, true);
+        (Parent as ItemRowsHost)?.OnRowChanged(this);
+    }
+
+    /// <inheritdoc/>
+    private protected override void OnDescendantRemoved(Widget widget)
+    {
+        Watch(widget, false);
+        (Parent as ItemRowsHost)?.OnRowChanged(this);
+    }
+
+    private void Watch(Widget widget, bool watch)
+    {
+        if (watch) widget.PropertyChanged += OnWidgetChanged;
+        else widget.PropertyChanged -= OnWidgetChanged;
+        foreach (var child in widget.ChildList) Watch(child, watch);
     }
 
     /// <summary>The colours of the row.</summary>

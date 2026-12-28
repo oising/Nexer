@@ -16,6 +16,7 @@ namespace Nexer.Ui.Data;
 public sealed class DataTemplate
 {
     private readonly Func<Widget>? factory;
+    private readonly NameScope? declaringScope = TemplateBuild.CurrentScope;
     private object? content;
 
     /// <summary>Creates an empty template; set <see cref="Content"/> (done by compiled XAML).</summary>
@@ -57,7 +58,7 @@ public sealed class DataTemplate
         var scope = new NameScope();
         object built;
         var document = deferred is null ? null : DeferredContent.GetRoot(deferred);
-        if (document is not null) scope.Document = NameScope.GetOrCreateNameScope(document);
+        scope.Declaring = declaringScope ?? (document is null ? null : NameScope.GetOrCreateNameScope(document));
         using (TemplateBuild.Begin(scope, document))
         {
             built = deferred is null ? factory!() : deferred(null);
@@ -68,7 +69,7 @@ public sealed class DataTemplate
             throw new InvalidOperationException($"The content of a data template must be a widget that is not a window, not '{built?.GetType().ToString() ?? "null"}'.");
         }
 
-        if (scope.Document is not null || scope.Names.Any())
+        if (scope.Names.Any())
         {
             if (NameScope.GetNameScope(widget) is { } own) own.Outer = scope;
             else NameScope.SetNameScope(widget, scope);

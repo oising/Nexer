@@ -17,7 +17,18 @@
       </Widget>
     </DataTemplate>
     <DataTemplate x:Key="PartRow" x:DataType="local:E2EPerson">
-      <views:CompiledPart x:Name="Part"><Label x:Name="Extra" X="4" Text="{Binding Name}" /></views:CompiledPart>
+      <views:CompiledPart x:Name="Part"><Label X="14" Text="{Binding Text, ElementName=Caption}" /><Label x:Name="Extra" X="4" Text="{Binding Name}" /></views:CompiledPart>
+    </DataTemplate>
+    <!-- CompiledPart has an element named Echo too. -->
+    <DataTemplate x:Key="NestedRow" x:DataType="local:E2EPerson">
+      <views:CompiledPart>
+        <Label x:Name="Echo" Text="{Binding Name}" />
+        <List>
+          <List.ItemTemplate>
+            <DataTemplate x:DataType="x:String"><Label Text="{Binding Text, ElementName=Echo}" /></DataTemplate>
+          </List.ItemTemplate>
+        </List>
+      </views:CompiledPart>
     </DataTemplate>
   </Window.Resources>
   <Label x:Name="Caption" Text="cap" />

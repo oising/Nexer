@@ -20,6 +20,9 @@ public sealed class BindingExpression : IDisposable
     private readonly CompiledBinding binding;
     private readonly PathNode[] nodes;
 
+    // The data template instance the binding belongs to. Its target may be inside a component with names of its own.
+    private readonly Markup.NameScope? templateScope = Markup.TemplateBuild.CurrentScope;
+
     // owners[i] is the object node i is read from (owners[0] = DataItem); null when unresolved.
     private readonly object?[] owners;
 
@@ -257,9 +260,14 @@ public sealed class BindingExpression : IDisposable
             case BindingSourceKind.Self:
                 return Target;
             case BindingSourceKind.ElementName:
+                if (templateScope?.Resolve(path!.ElementName!) is { } named)
+                {
+                    return named;
+                }
+
                 for (Widget? w = Target; w is not null; w = w.Parent)
                 {
-                    if (Markup.NameScope.GetNameScope(w)?.Resolve(path!.ElementName!) is { } element)
+                    if (Markup.NameScope.GetNameScope(w)?.Find(path!.ElementName!) is { } element)
                     {
                         return element;
                     }

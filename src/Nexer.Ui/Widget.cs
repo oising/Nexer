@@ -660,6 +660,7 @@ public class Widget : ISupportInitialize, IResourceProvider, INotifyPropertyChan
 
         children.Insert(index, child);
         child.Parent = this;
+        for (Widget? p = this; p != null; p = p.Parent) p.OnDescendantAdded(child);
         // Deviation from Jexer (which activates the last added child): the first tab stop keeps the focus so markup
         // order gives the natural initial focus.
         if (child.IsEffectivelyEnabled && child.CanBeActivated &&
@@ -708,6 +709,17 @@ public class Widget : ISupportInitialize, IResourceProvider, INotifyPropertyChan
         ResetTabOrder();
         if (child.dataContext is null && DataContext is not null) child.OnDataContextChanged();
         OnChildRemoved(child);
+        for (Widget? p = this; p != null; p = p.Parent) p.OnDescendantRemoved(child);
+    }
+
+    /// <summary>Called when <paramref name="widget"/> is added to this widget or a descendant, before it is attached.</summary>
+    private protected virtual void OnDescendantAdded(Widget widget)
+    {
+    }
+
+    /// <summary>Called when <paramref name="widget"/> was removed from this widget or a descendant.</summary>
+    private protected virtual void OnDescendantRemoved(Widget widget)
+    {
     }
 
     /// <summary>Called after a child is added.</summary>

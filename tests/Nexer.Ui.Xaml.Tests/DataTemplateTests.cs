@@ -78,6 +78,25 @@ public class DataTemplateTests
         window.Children.Add(part);
         new Application().Windows.Add(window);
         Assert.Equal("Go", part.Echo.Text);
+        Assert.Equal("cap", Assert.IsType<Label>(part.Children[^2]).Text);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void NestedTemplatesSeeTheNamesOfTheTemplateAroundThem(bool compiled)
+    {
+        var window = Create(compiled);
+        Assert.True(window.TryGetResource("NestedRow", out var template));
+        var part = ((DataTemplate)template!).Build();
+        part.DataContext = new E2EPerson { Name = "Ann" };
+        window.Children.Add(part);
+        new Application().Windows.Add(window);
+
+        var inner = Assert.IsType<List>(part.Children[^1]).ItemTemplate!.Build();
+        part.Children.Add(inner);
+
+        Assert.Equal("Ann", Assert.IsType<Label>(inner).Text);
     }
 
     [Theory]

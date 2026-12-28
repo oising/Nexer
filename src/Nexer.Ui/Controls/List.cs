@@ -153,6 +153,12 @@ public class List : ScrollableWidget
 
             Unobserve();
             itemsSource = value;
+            if (rowsHost != null)
+            {
+                rowsHost.Reset();
+                PlaceScrollbars();
+            }
+
             if (IsAttachedToTree) Observe();
             ResetFromSource();
             OnPropertyChanged();
