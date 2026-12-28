@@ -292,8 +292,19 @@ public sealed partial class TerminalBuffer
     /// </summary>
     internal void EndWrapInto(int row)
     {
-        if (row > 0) lines[row - 1].Wrapped = false;
+        if (row > 0) EndWrapOf(row - 1);
         else if (historyCount > 0) GetScrollback(historyCount - 1).Wrapped = false;
+    }
+
+    /// <summary>
+    /// The screen is a copy of one that ConPTY keeps, where a wrapped row stays marked as wrapped whatever happens to the
+    /// row below it. Doing better here would wrap the screen differently from ConPTY on the next resize.
+    /// </summary>
+    internal bool MatchConPtyLayout { get; set; }
+
+    private void EndWrapOf(int row)
+    {
+        if (!MatchConPtyLayout) lines[row].Wrapped = false;
     }
 
     /// <summary>
@@ -309,7 +320,12 @@ public sealed partial class TerminalBuffer
         if (top < 0 || bottom >= Rows || top > bottom || count <= 0) return;
         count = Math.Min(count, bottom - top + 1);
         if (top > 0 || !keepHistory) EndWrapInto(top);
-        if (!wrapping) lines[bottom].Wrapped = false;
+        if (!wrapping) EndWrapOf(bottom);
+        // Lines fed into the scrollback move the whole screen up in ConPTY: the line added at its end is really new, and
+        // a row blanked above the end takes the place of the one below it. Other scrolls blank rows in place.
+        bool[]? kept = !(keepHistory && top == 0) ? WrapsToKeep(bottom - count + 1, count)
+            : bottom < Rows - 1 ? WrapsToKeep(bottom + 1, 1)
+            : null;
         for (int n = 0; n < count; n++)
         {
             var leaving = lines[top];
@@ -328,6 +344,8 @@ public sealed partial class TerminalBuffer
             recycled.Clear(style);
             lines[bottom] = recycled;
         }
+
+        RestoreWraps(bottom - count + 1, kept);
     }
 
     public void ScrollDown(int top, int bottom, int count, CellStyle style)
@@ -335,6 +353,7 @@ public sealed partial class TerminalBuffer
         if (top < 0 || bottom >= Rows || top > bottom || count <= 0) return;
         count = Math.Min(count, bottom - top + 1);
         EndWrapInto(top);
+        bool[]? kept = WrapsToKeep(top, count);
         for (int n = 0; n < count; n++)
         {
             var recycled = lines[bottom];
@@ -343,14 +362,32 @@ public sealed partial class TerminalBuffer
             lines[top] = recycled;
         }
 
-        lines[bottom].Wrapped = false;
+        EndWrapOf(bottom);
+        RestoreWraps(top, kept);
+    }
+
+    // ConPTY blanks the rows a scroll leaves empty but keeps the wrap marks that were there.
+    private bool[]? WrapsToKeep(int row, int count)
+    {
+        if (!MatchConPtyLayout) return null;
+        var wraps = new bool[count];
+        for (int i = 0; i < count; i++) wraps[i] = lines[row + i].Wrapped;
+        return wraps;
+    }
+
+    private void RestoreWraps(int row, bool[]? wraps)
+    {
+        for (int i = 0; i < wraps?.Length; i++) lines[row + i].Wrapped = wraps[i];
     }
 
     /// <summary>
     /// Resizes without reflow. When shrinking rows, lines above the cursor move into scrollback so the cursor
     /// row stays visible; when growing, lines are pulled back from scrollback. Returns the new cursor row.
     /// </summary>
-    public int Resize(int columns, int rows, int cursorRow)
+    public int Resize(int columns, int rows, int cursorRow) => Resize(columns, rows, cursorRow, matchConPty: false);
+
+    /// <param name="matchConPty">Move rows as ConPTY does: see <see cref="Reflow"/>.</param>
+    internal int Resize(int columns, int rows, int cursorRow, bool matchConPty)
     {
         columns = Math.Max(1, columns);
         rows = Math.Max(1, rows);
@@ -362,7 +399,18 @@ public sealed partial class TerminalBuffer
 
         if (rows < Rows)
         {
-            int drop = Math.Clamp(cursorRow + 1 - rows, 0, Rows - rows);
+            int last = cursorRow;
+            if (matchConPty)
+            {
+                for (int i = cursorRow + 1; i < Rows; i++)
+                {
+                    if (!IsUnused(lines[i])) last = i;
+                }
+
+                last = Math.Min(last, cursorRow + rows - 1);
+            }
+
+            int drop = Math.Clamp(last + 1 - rows, 0, Rows - rows);
             for (int i = 0; i < drop; i++)
             {
                 if (history.Length > 0) PushHistory(lines[i]);
@@ -374,7 +422,7 @@ public sealed partial class TerminalBuffer
         }
         else if (rows > Rows)
         {
-            int pull = Math.Min(historyCount, rows - Rows);
+            int pull = matchConPty ? 0 : Math.Min(historyCount, rows - Rows);
             var grown = new TerminalLine[rows];
             for (int i = 0; i < pull; i++)
             {

@@ -138,16 +138,19 @@ Synchronous sink/user callback failures fault that input stream; discard it.
 ## Reflow on resize
 
 When the width changes, lines of the primary screen and its scrollback that were wrapped by autowrap are re-wrapped;
-lines ended by the application are never joined. Wide characters move whole, and the coloured blank end of a line
+lines ended by the application are never joined, nor is a row that was erased completely and written again. Wide characters move whole, and the coloured blank end of a line
 stretches or shrinks instead of wrapping. The cursor and the saved cursor stay on their text. The alternate screen
 is truncated or padded, but the primary screen behind it is reflowed.
 
 - Narrowing needs more rows, so a full scrollback drops its oldest lines; widening does not bring them back.
+- If the cursor is above more text than fits, as after moving it home, the top rows go to the scrollback and the
+  cursor stays in the first row. Without scrollback, the text below the cursor is cut instead.
 - With a full screen, widening pulls lines back from the scrollback. A screen with free rows at the bottom, such as a
   cleared one, keeps its first line at the top.
 - On Windows, ConPTY lays out its own copy of the screen, does not repaint after a resize and then addresses rows
   absolutely. Sessions on ConPTY therefore follow its layout: the screen is wrapped separately from the scrollback,
-  scrollback is never pulled back in (also when only the height grows), and a pending wrap is forgotten.
+  scrollback is never pulled back in (also when only the height grows), a pending wrap is
+  forgotten, and rows that were erased, inserted or scrolled stay joined where ConPTY keeps them joined.
 - `ReflowOnResize = false` truncates and pads rows instead.
 
 ## Not supported

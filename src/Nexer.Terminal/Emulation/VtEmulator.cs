@@ -28,6 +28,7 @@ public sealed partial class VtEmulator : IVtSink
     private bool clusterOverflow;
     private Rune? lastPrinted;
     private SavedCursor savedPrimary, savedAlternate;
+    private PrimaryCursor primaryCursor;
 
     public VtEmulator(int columns, int rows, VtEmulatorOptions? options = null)
     {
@@ -113,7 +114,11 @@ public sealed partial class VtEmulator : IVtSink
     }
 
     /// <summary>Set when the child runs on ConPTY; see <see cref="TerminalBuffer.Reflow"/>.</summary>
-    internal bool MatchConPtyLayout { get; set; }
+    internal bool MatchConPtyLayout
+    {
+        get => primary.MatchConPtyLayout;
+        set => primary.MatchConPtyLayout = value;
+    }
 
     public void Resize(int columns, int rows) => Resize(columns, rows, []);
 
@@ -128,27 +133,36 @@ public sealed partial class VtEmulator : IVtSink
         if (columns == Columns && rows == Rows) return;
         EnsureWithinCellLimit(columns, rows);
         BreakCluster();
-        long discarded = primary.DiscardedLines;
+        // The primary screen follows its own cursor: the live one, or the one it had when the alternate screen opened.
+        // The saved cursor may be elsewhere, or never set (modes 47 and 1047 do not save it).
+        var cursor = IsAlternateScreen ? primaryCursor : new PrimaryCursor(CursorColumn, CursorRow, WrapPending);
         bool reflow = options.ReflowOnResize && (columns != Columns || MatchConPtyLayout);
         if (reflow)
         {
-            ResizeWithReflow(columns, rows, track);
+            cursor = ResizeWithReflow(columns, rows, cursor, track);
         }
         else
         {
-            int primaryCursor = IsAlternateScreen ? Math.Min(savedPrimary.Row, primary.Rows - 1) : CursorRow;
-            int newPrimaryRow = primary.Resize(columns, rows, primaryCursor);
-            if (IsAlternateScreen) savedPrimary = savedPrimary with { Row = newPrimaryRow };
-            else CursorRow = newPrimaryRow;
+            long discarded = primary.DiscardedLines;
+            int row = primary.Resize(columns, rows, cursor.Row, MatchConPtyLayout);
+            if (IsAlternateScreen)
+            {
+                savedPrimary = savedPrimary with { Row = Math.Clamp(savedPrimary.Row + row - cursor.Row, 0, rows - 1) };
+            }
+
+            cursor = new PrimaryCursor(Math.Min(cursor.Column, columns - 1), row, WrapPending: false);
             int evicted = (int)(primary.DiscardedLines - discarded);
             foreach (ref var position in track) position.Line -= evicted;
         }
 
+        if (IsAlternateScreen) primaryCursor = cursor;
+        else (CursorColumn, CursorRow, WrapPending) = (cursor.Column, cursor.Row, cursor.WrapPending && AutoWrap);
+
         int altCursor = IsAlternateScreen ? CursorRow : 0;
         int newAltRow = alternate.Resize(columns, rows, altCursor);
-        if (IsAlternateScreen) CursorRow = newAltRow;
-        if (IsAlternateScreen || !reflow)
+        if (IsAlternateScreen)
         {
+            CursorRow = newAltRow;
             CursorColumn = Math.Min(CursorColumn, columns - 1);
             WrapPending = false;
         }
@@ -162,58 +176,31 @@ public sealed partial class VtEmulator : IVtSink
         Version++;
     }
 
-    private void ResizeWithReflow(int columns, int rows, Span<BufferPosition> track)
+    private PrimaryCursor ResizeWithReflow(int columns, int rows, PrimaryCursor cursor, Span<BufferPosition> track)
     {
         int history = primary.ScrollbackCount;
         // ConPTY forgets a pending wrap when resized: its cursor stays on the last character.
         int pendingColumn = MatchConPtyLayout ? primary.Columns - 1 : primary.Columns;
-        var saved = new BufferPosition(history + Math.Min(savedPrimary.Row, primary.Rows - 1),
-            savedPrimary.WrapPending ? pendingColumn : savedPrimary.Column);
         var positions = new BufferPosition[track.Length + 2];
-        positions[0] = IsAlternateScreen ? saved
-            : new BufferPosition(history + CursorRow, WrapPending ? pendingColumn : CursorColumn);
-        positions[1] = saved;
+        positions[0] = new(history + cursor.Row, cursor.WrapPending ? pendingColumn : cursor.Column);
+        positions[1] = new(history + Math.Min(savedPrimary.Row, primary.Rows - 1),
+            savedPrimary.WrapPending ? pendingColumn : savedPrimary.Column);
         track.CopyTo(positions.AsSpan(2));
 
-        int cursorRow;
-        if (MatchConPtyLayout)
-        {
-            primary.Reflow(columns, rows, matchConPty: true, positions);
-            cursorRow = positions[0].Line - primary.ScrollbackCount;
-        }
-        else
-        {
-            primary.Reflow(columns, primary.Rows, matchConPty: false, positions);
-            long discarded = primary.DiscardedLines;
-            cursorRow = primary.Resize(columns, rows, positions[0].Line - primary.ScrollbackCount);
-            int evicted = (int)(primary.DiscardedLines - discarded);
-            foreach (ref var position in positions.AsSpan()) position.Line -= evicted;
-        }
-
-        int column = Math.Min(positions[0].Column, columns - 1);
-        bool pending = positions[0].Column >= columns && AutoWrap;
-        if (IsAlternateScreen)
-        {
-            savedPrimary = savedPrimary with { Row = cursorRow, Column = column, WrapPending = pending };
-        }
-        else
-        {
-            CursorRow = cursorRow;
-            CursorColumn = column;
-            WrapPending = pending;
-            // A cursor saved at home (also the initial state) means the corner of the screen, not the text there.
-            if (savedPrimary.Row != 0 || savedPrimary.Column != 0)
-            {
-                savedPrimary = savedPrimary with
-                {
-                    Row = Math.Clamp(positions[1].Line - primary.ScrollbackCount, 0, rows - 1),
-                    Column = Math.Min(positions[1].Column, columns - 1),
-                    WrapPending = false,
-                };
-            }
-        }
+        primary.Reflow(columns, rows, MatchConPtyLayout, positions);
 
         positions.AsSpan(2).CopyTo(track);
+        // A cursor saved at home (also the initial state) means the corner of the screen, not the text there.
+        if (savedPrimary.Row != 0 || savedPrimary.Column != 0 || savedPrimary.WrapPending)
+        {
+            var saved = ToScreen(positions[1]);
+            savedPrimary = savedPrimary with { Row = saved.Row, Column = saved.Column, WrapPending = saved.WrapPending };
+        }
+
+        return ToScreen(positions[0]);
+
+        PrimaryCursor ToScreen(BufferPosition position) => new(Math.Min(position.Column, columns - 1),
+            Math.Clamp(position.Line - primary.ScrollbackCount, 0, rows - 1), position.Column >= columns);
     }
 
     private void EnsureWithinCellLimit(int columns, int rows)
@@ -514,7 +501,7 @@ public sealed partial class VtEmulator : IVtSink
             case (byte)'P': Buffer[CursorRow].Delete(CursorColumn, first, EraseStyle); WrapPending = false; break;
             case (byte)'S': Buffer.ScrollUp(ScrollTop, ScrollBottom, first, EraseStyle); WrapPending = false; break;
             case (byte)'T' when count == 1: Buffer.ScrollDown(ScrollTop, ScrollBottom, first, EraseStyle); WrapPending = false; break;
-            case (byte)'X': Buffer[CursorRow].Erase(CursorColumn, first, EraseStyle); WrapPending = false; break;
+            case (byte)'X': EndWrapIfErased(CursorColumn, first); Buffer[CursorRow].Erase(CursorColumn, first, EraseStyle); WrapPending = false; break;
             case (byte)'Z': TabBackward(first); break;
             case (byte)'b': Repeat(first); break;
             case (byte)'c' when values[0] == 0: Reply("\e[?62;22c"); break;
@@ -561,6 +548,8 @@ public sealed partial class VtEmulator : IVtSink
 
     private void Index(bool wrapping = false)
     {
+        // In ConPTY's copy of the screen a line feed ends the wrap of the row it leaves, wherever that is.
+        if (MatchConPtyLayout && !wrapping) Buffer[CursorRow].Wrapped = false;
         if (CursorRow == ScrollBottom)
         {
             Buffer.ScrollUp(ScrollTop, ScrollBottom, 1, EraseStyle, keepHistory: !IsAlternateScreen, wrapping);
@@ -666,13 +655,20 @@ public sealed partial class VtEmulator : IVtSink
         {
             case 0:
                 if (CursorRow == 0 && CursorColumn == 0) buffer.EndWrapInto(0);
+                EndWrapIfErased(CursorColumn, Columns - CursorColumn);
                 buffer[CursorRow].Erase(CursorColumn, Columns - CursorColumn, EraseStyle);
                 buffer[CursorRow].Wrapped = false;
                 for (int row = CursorRow + 1; row < Rows; row++) buffer[row].Clear(EraseStyle);
                 break;
             case 1:
                 buffer.EndWrapInto(0);
-                for (int row = 0; row < CursorRow; row++) buffer[row].Clear(EraseStyle);
+                EndWrapIfErased(0, CursorColumn + 1);
+                for (int row = 0; row < CursorRow; row++)
+                {
+                    if (MatchConPtyLayout) buffer[row].Erase(0, Columns, EraseStyle); // stays wrapped, as in ConPTY
+                    else buffer[row].Clear(EraseStyle);
+                }
+
                 buffer[CursorRow].Erase(0, CursorColumn + 1, EraseStyle);
                 break;
             case 2:
@@ -688,14 +684,21 @@ public sealed partial class VtEmulator : IVtSink
         WrapPending = false;
     }
 
+    // What is written to a row after erasing all of it, such as the next state of a progress line, does not continue the
+    // row above.
+    private void EndWrapIfErased(int column, int count)
+    {
+        if (column == 0 && count >= Columns) Buffer.EndWrapInto(CursorRow);
+    }
+
     private void EraseLine(int mode)
     {
         var line = Buffer[CursorRow];
         switch (mode)
         {
-            case 0: line.Erase(CursorColumn, Columns - CursorColumn, EraseStyle); line.Wrapped = false; break;
-            case 1: line.Erase(0, CursorColumn + 1, EraseStyle); break;
-            case 2: line.Clear(EraseStyle); break;
+            case 0: EndWrapIfErased(CursorColumn, Columns - CursorColumn); line.Erase(CursorColumn, Columns - CursorColumn, EraseStyle); line.Wrapped = false; break;
+            case 1: EndWrapIfErased(0, CursorColumn + 1); line.Erase(0, CursorColumn + 1, EraseStyle); break;
+            case 2: EndWrapIfErased(0, Columns); line.Clear(EraseStyle); break;
             default: return;
         }
 
@@ -750,6 +753,7 @@ public sealed partial class VtEmulator : IVtSink
 
         if (toAlternate)
         {
+            primaryCursor = new PrimaryCursor(CursorColumn, CursorRow, WrapPending);
             Buffer = alternate;
             if (clearAlternate) alternate.Clear(default);
         }

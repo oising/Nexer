@@ -16,8 +16,9 @@ public sealed partial class TerminalBuffer
 
     /// <summary>
     /// Re-wraps soft-wrapped lines of the scrollback and the screen to a new width, and moves
-    /// <paramref name="positions"/> along with their text. Entry 0 is the cursor, whose row stays on the screen;
-    /// other positions may become negative when their line is evicted from the scrollback.
+    /// <paramref name="positions"/> along with their text. Entries 0 and 1 are the cursor and the saved cursor, which
+    /// may end up just past a full row. A position may land in the scrollback, or become negative when its line is
+    /// evicted from there.
     /// </summary>
     /// <param name="matchConPty">
     /// Lay the screen out as ConPTY lays out its own copy, which has no scrollback: the screen is wrapped on its own
@@ -63,8 +64,21 @@ public sealed partial class TerminalBuffer
         // A full screen stays full (scrollback comes back when lines get shorter). Otherwise the text at the top stays
         // there, so a cleared screen is not refilled with history.
         int overflow = Math.Max(0, output.Count - rows);
-        int top = screenFull && !matchConPty ? overflow : Math.Max(oldTop, overflow);
-        top = Math.Min(top, moved[0].Line);
+        int top;
+        if (matchConPty)
+        {
+            top = Math.Min(Math.Max(oldTop, overflow), moved[0].Line);
+        }
+        else
+        {
+            top = Math.Max(0, output.Count - Rows);
+            if (!screenFull) top = Math.Max(oldTop, top);
+            // As when only the height changes: a taller screen pulls lines back in.
+            top = Math.Max(overflow, top - Math.Max(0, rows - Rows));
+            // With text below it that does not fit, the cursor's row goes to the scrollback rather than losing that
+            // text. Without scrollback something is lost either way, so the cursor's row stays.
+            if (history.Length == 0) top = Math.Min(top, moved[0].Line);
+        }
 
         var screen = new TerminalLine[rows];
         for (int row = 0; row < rows; row++)
@@ -106,7 +120,7 @@ public sealed partial class TerminalBuffer
             for (int i = 0; i < positions.Length; i++)
             {
                 if (positions[i].Line == end)
-                    moved[i] = new BufferPosition(origin, Math.Min(positions[i].Column, i == 0 ? columns : columns - 1));
+                    moved[i] = new BufferPosition(origin, Math.Min(positions[i].Column, i < 2 ? columns : columns - 1));
             }
 
             return 0;
@@ -155,7 +169,7 @@ public sealed partial class TerminalBuffer
             for (int i = 0; i < offsets.Length; i++)
             {
                 if (offsets[i] >= start && (offsets[i] < next || lastRow))
-                    moved[i] = new BufferPosition(output.Count, Math.Min(offsets[i] - start, i == 0 ? columns : columns - 1));
+                    moved[i] = new BufferPosition(output.Count, Math.Min(offsets[i] - start, i < 2 ? columns : columns - 1));
             }
 
             if (topOffset >= start) topRow = output.Count - origin;

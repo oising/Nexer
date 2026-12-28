@@ -256,6 +256,112 @@ public class ReflowTests
         }
     }
 
+    [Fact]
+    public void TextBelowAHomedCursorIsKept()
+    {
+        var vt = Create(10, 2, "abcdefghij\r\nklmnopqrst\e[H");
+        vt.Resize(5, 2);
+        Assert.Equal("klmno\npqrst", vt.GetText());
+        Assert.Equal("abcdefghij\nklmnopqrst", Joined(vt));
+        Assert.Equal((0, 0), Cursor(vt));
+    }
+
+    [Fact]
+    public void NarrowerAndTallerKeepsWhatFitsTheNewSize()
+    {
+        var vt = Create(6, 2, "abcdef\r\nghijkl", scrollback: 0);
+        vt.Resize(3, 4);
+        Assert.Equal("abc\ndef\nghi\njkl", vt.GetText());
+        Assert.Equal(0, vt.Buffer.DiscardedLines);
+    }
+
+    [Theory]
+    [InlineData(47)]
+    [InlineData(1047)]
+    public void PrimaryBehindTheAlternateScreenIsAnchoredToItsOwnCursor(int mode)
+    {
+        var vt = Create(10, 2, $"abcdefghij\r\nklmnopqrst\e[?{mode}h\e[H", scrollback: 0);
+        vt.Resize(5, 2);
+        vt.Feed($"\e[?{mode}l");
+        Assert.Equal("klmno\npqrst", vt.GetText());
+
+        vt = Create(10, 4, $"1\r\n2\r\n3\r\n4\e[?{mode}h\e[H");
+        vt.Resize(10, 2);
+        vt.Feed($"\e[?{mode}l");
+        Assert.Equal("3\n4", vt.GetText());
+    }
+
+    [Fact]
+    public void AlternateScreenAutoWrapDoesNotAffectThePrimaryCursor()
+    {
+        var vt = Create(8, 4, "abcdefgh\e[?1049h\e[?7l");
+        vt.Resize(4, 4);
+        vt.Feed("\e[?1049lx");
+        Assert.Equal("abcd\nefgh\nx\n", vt.GetText());
+    }
+
+    [Fact]
+    public void SavedCursorKeepsItsPendingWrap()
+    {
+        var vt = Create(10, 4, "0123456789\e7\r\nx");
+        vt.Resize(5, 4);
+        vt.Feed("\e8!");
+        Assert.Equal("01234\n56789\n!\n", vt.GetText());
+
+        vt = Create(1, 4, "a\e7\r\nx");
+        vt.Resize(4, 4);
+        vt.Feed("\e8!");
+        Assert.Equal("a!\nx\n\n", vt.GetText());
+    }
+
+    [Theory]
+    [InlineData("\e[2;1H\e[JX")]
+    [InlineData("\e[2;1H\e[KX")]
+    [InlineData("\e[2;3H\e[2K\rX")]
+    [InlineData("\e[2;4H\e[1K\rX")]
+    [InlineData("\e[2;1H\e[4XX")]
+    public void ErasedContinuationRowIsNotJoined(string erase)
+    {
+        var vt = Create(4, 3, "abcdefgh" + erase);
+        vt.Resize(10, 3);
+        Assert.Equal("abcd\nX\n", vt.GetText());
+
+        // ConPTY keeps such rows joined in its own copy of the screen.
+        vt = Create(4, 3, "abcdefgh" + erase, conPty: true);
+        vt.Resize(10, 3);
+        Assert.Equal("abcdX\n\n", vt.GetText());
+    }
+
+    // Recorded like the layouts below: ConPTY's wrap marks survive most changes to the rows after them.
+    [Theory]
+    [InlineData("\e[2;1H\e[M", "012343456012\n3456\n\n\n\n")]
+    [InlineData("\e[2;1H\e[L", "01234     56\n012345601234\n56\n\n\n")]
+    [InlineData("\e[2;3r\e[3;1H\n\e[r", "0123434560\n\n123456\n\n\n")]
+    [InlineData("\e[2;2H\n", "0123456012\n34560123456\n\n\n\n")]
+    public void ConPtyWrapMarksAreFollowed(string change, string expected)
+    {
+        var vt = Create(5, 6, "0123456" + "0123456" + "0123456" + change, conPty: true);
+        vt.Resize(12, 6);
+        Assert.Equal(expected, vt.GetText());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConPtyHeightChangesNeverPullScrollback(bool reflow)
+    {
+        var vt = new VtEmulator(10, 3, new VtEmulatorOptions { ReflowOnResize = reflow }) { MatchConPtyLayout = true };
+        vt.Feed("1\r\n2\r\n3\r\n4\r\n5");
+        vt.Resize(10, 5);
+        Assert.Equal("3\n4\n5\n\n", vt.GetText());
+        Assert.Equal((1, 2), Cursor(vt));
+        vt.Resize(12, 6);
+        Assert.Equal("3\n4\n5\n\n\n", vt.GetText());
+        vt.Resize(12, 2);
+        Assert.Equal("4\n5", vt.GetText());
+        Assert.Equal((1, 1), Cursor(vt));
+    }
+
     // Layouts recorded from the child's side of a real ConPTY (Microsoft.Windows.Console.ConPTY 1.24).
     [Fact]
     public void ConPtyLayoutKeepsScrollbackOutOfTheScreen()

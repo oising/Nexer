@@ -64,3 +64,6 @@ public readonly record struct TerminalInputModes(
 internal readonly record struct SavedCursor(
     int Column, int Row, CellStyle Style, bool Origin, bool AutoWrap, bool WrapPending,
     byte G0, byte G1, byte G2, byte G3, int GlIndex);
+
+/// <summary>Where the primary screen's cursor is while the alternate screen is shown.</summary>
+internal readonly record struct PrimaryCursor(int Column, int Row, bool WrapPending);
