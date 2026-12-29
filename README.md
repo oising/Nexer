@@ -152,12 +152,6 @@ Unsupported features are reported in Problems. Invalid edits leave the last succ
 successful updates reset control state. See the [extension README](tools/Nexer.VSCode/README.md) for supported
 roots, limitations, and additional commands.
 
-## PowerShell job viewer
-
-[samples/Nexer.PowerShell](samples/Nexer.PowerShell) is a module for PowerShell 7.6 or later (not published yet) that
-adds `Show-NexerJob`: a full-screen view of your background jobs with their live, formatted output, which you can open
-from the prompt with a key. See [docs/powershell.md](docs/powershell.md).
-
 ## Generic host and dependency injection
 
 `Nexer.Extensions.Hosting` runs a Nexer application on the .NET generic host. The application and startup windows
