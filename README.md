@@ -69,7 +69,7 @@ To see everything in action, run the demo in Windows Terminal or any other VT te
 | Layout | `Panel`, `SplitPane`, `HScroller`/`VScroller`, `BoxLayout`, `AnchorLayout`, `StretchLayout` |
 | Menus and status | `Menu`, `MenuItem`, `SubMenu`, `MenuSeparator`, `StatusBar` + `StatusKey`, keyboard accelerators |
 | Dialogs | `MessageBox`, `InputBox`, `FileOpenBox`, modal windows (`await window.ShowModalAsync<T>()`) |
-| Terminal (`Nexer.Terminal`) | `Terminal` (run a shell or any CLI on a pseudo-terminal inside a window), `TerminalWindow`, `TerminalSession` |
+| Terminal (`Nexer.Terminal`) | `Terminal` (run a shell or any CLI on a pseudo-terminal inside a window; long lines re-wrap when it is resized), `TerminalWindow`, `TerminalSession` |
 
 Windows can be moved, resized, zoomed, tiled and cascaded, and can be translucent. All of this works from the keyboard and
 the mouse. See [docs/controls.md](docs/controls.md) for the full API.
@@ -83,13 +83,24 @@ the mouse. See [docs/controls.md](docs/controls.md) for the full API.
   Bindings support two-way binding, converters, `StringFormat`, `ElementName`/`RelativeSource`, validation,
   `ItemsSource` with `ObservableCollection`, and `ICommand`. Changes made to a view model on another thread are
   marshalled to the UI thread for you.
+- **Data templates.** `List.ItemTemplate` shows each item as a row of widgets, for example for columns, colours or a
+  progress bar. Bindings in the template are checked against the item type, and only the visible rows are built.
+  Templates are newer than the `1.0.0-preview.2` packages, so for now they need a build from source.
 
 ```xml
 <Window xmlns="https://nexer.dev/ui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:MyApp" x:Class="MyApp.PersonWindow" x:DataType="local:PersonViewModel">
   <Field Text="{Binding Name}" Width="20" />
-  <List Y="2" Height="5" ItemsSource="{Binding People}" DisplayMemberBinding="{Binding Name}"
-        SelectedItem="{Binding Selected}" />
+  <List Y="2" Width="30" Height="5" ItemsSource="{Binding People}" SelectedItem="{Binding Selected}">
+    <List.ItemTemplate>
+      <DataTemplate>                                   <!-- one row; the item type comes from ItemsSource -->
+        <Widget Height="1">
+          <Label Text="{Binding Name}" MaxWidth="20" />
+          <Label X="22" Text="{Binding Age}" />
+        </Widget>
+      </DataTemplate>
+    </List.ItemTemplate>
+  </List>
   <Button Y="8" Text="&amp;Remove" Command="{Binding RemoveCommand}" CommandParameter="{Binding Selected}" />
 </Window>
 ```
@@ -98,7 +109,8 @@ the mouse. See [docs/controls.md](docs/controls.md) for the full API.
 app.Windows.Add(new PersonWindow { DataContext = new PersonViewModel() });
 ```
 
-See [docs/xaml.md](docs/xaml.md) and [docs/binding.md](docs/binding.md).
+For plain text rows, set `DisplayMemberBinding="{Binding Name}"` instead of a template. See
+[docs/xaml.md](docs/xaml.md) and [docs/binding.md](docs/binding.md).
 
 ## Preview XAML in VS Code
 
