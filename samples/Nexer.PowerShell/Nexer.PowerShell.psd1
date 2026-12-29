@@ -12,5 +12,5 @@
     CmdletsToExport      = @('Show-NexerJob')
     VariablesToExport    = @()
     AliasesToExport      = @()
-    PrivateData          = @{ PSData = @{ Prerelease = 'preview2'; ProjectUri = 'https://github.com/oising/Nexer' } }
+    PrivateData          = @{ PSData = @{ Prerelease = 'preview3'; ProjectUri = 'https://github.com/oising/Nexer' } }
 }
