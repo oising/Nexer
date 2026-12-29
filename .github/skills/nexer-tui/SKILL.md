@@ -72,7 +72,8 @@ await app.RunAsync(host);                   // returns when the app exits or inp
 - Value syntax: `Bounds="x,y,w,h"`, `Thickness` `"1"`/`"h,v"`/`"l,t,r,b"`, `Shortcut="Ctrl+O"`, `Style="bold
   white on blue"` / `"#FF8000 on default"`, enums case-insensitive, flags comma-separated (`"Left, Top"`).
 - The read-only word-wrapped `Text` control uses `Content`, not `Text`.
-- Every `.xaml` in the project is compiled; no `x:Code`, styles, triggers or data templates (list items are text).
+- Every `.xaml` in the project is compiled; no `x:Code`, styles or triggers. Data templates work on `List` only
+  (`ComboBox` and `TreeView` items are text).
 
 **Layout and coordinates**
 - Default layout is absolute: `X`, `Y`, `Width`, `Height` relative to the parent's client area. A window's border
@@ -115,7 +116,8 @@ await app.RunAsync(host);                   // returns when the app exits or inp
   use `ObservableCollection<T>`. Put `[NotifyPropertyChangedFor(nameof(ComputedProperty))]` on each observable
   property that the computed property depends on.
 - Lists: `ItemsSource="{Binding People}" DisplayMemberBinding="{Binding Name}" SelectedItem="{Binding Selected}"` -
-  the item type is inferred from `ItemsSource`.
+  the item type is inferred from `ItemsSource`. For columns, colours or a progress bar per row use `List.ItemTemplate`
+  with a `DataTemplate` instead of `DisplayMemberBinding` (see `references/xaml-and-binding.md`).
 
 ## Verify before finishing
 

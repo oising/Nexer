@@ -53,7 +53,8 @@ All types are in XML namespace `https://nexer.dev/ui`.
 
 ### Nexer.Ui.Controls
 
-- `Label` — `Text` (mnemonic; sets width), `ColorKey`, `MatchWindowBackground`, `Command`, `Click` (raised by
+- `Label` — `Text` (mnemonic; sets width), `MaxWidth` (cuts the text; 0 = no limit), `UseMnemonic` (default true, false
+  in a data template: whether `&` marks a mnemonic), `ColorKey`, `MatchWindowBackground`, `Command`, `Click` (raised by
   Alt+mnemonic). Never focused.
 - `Button` — `Text` (mnemonic; width = label + 3, height 2 incl. shadow), `ShowShadow`, `Command`, `Click`.
   Mouse release, Enter, Space or Alt+mnemonic.
@@ -80,7 +81,8 @@ All types are in XML namespace `https://nexer.dev/ui`.
   A Panel/SplitPane that is a window's only child fills the client area (also when added unsized); the border
   scrollers of a `ScrollableWindow` do not count as children for this rule. Custom widgets opt in by overriding
   `Widget.FillsWindow`.
-- `List` — `[Content] Items` (strings; `ReplaceAll`) or `ItemsSource` + `DisplayMemberBinding`, `SelectedIndex`,
+- `List` — `[Content] Items` (strings; `ReplaceAll`) or `ItemsSource` + `DisplayMemberBinding`, `ItemTemplate` (a
+  `DataTemplate`: rows of widgets, display only, see [binding.md](binding.md)), `SelectedIndex`,
   `SelectedItem` (`object?`: the string, or the source item), `SelectedText`, events `SelectionChanged`,
   `ItemActivated` (Enter/double-click), `ItemClicked`.
 - `ComboBox` — `[Content] Items` or `ItemsSource` + `DisplayMemberBinding`, `Text`, `SelectedIndex`, `SelectedItem`,
@@ -207,7 +209,7 @@ See [binding.md](binding.md) for the binding feature as a whole; this is what th
   is applied when they do). `TreeView` shows the source items as the top level (no root row); `ChildrenBinding`
   gives each item's children, read when the item is first expanded (the expander shows when the collection is
   non-empty, or for non-`ICollection` children), observed while attached; generated items are reused by identity
-  so expansion survives changes. Items render as text only (no templates). While attached, `List` and `TreeView`
+  so expansion survives changes. Items render as text, or in a `List` through an `ItemTemplate`. While attached, `List` and `TreeView`
   re-read an item's text when the item raises `PropertyChanged` for the first segment of `DisplayMemberBinding`
   (`ComboBox` and deeper segments are not observed: raise a Reset/Replace to refresh).
 - **Validation visuals**: Nexer extension theme keys (`ColorTheme.ExtensionColorSpecs`, applied after the

@@ -23,6 +23,7 @@ public sealed class XamlCodeBehindGenerator : IIncrementalGenerator
     private const string XamlLanguageNamespace2009 = "http://schemas.microsoft.com/winfx/2009/xaml";
     private const string XmlnsDefinitionAttributeName = "XmlnsDefinitionAttribute";
     private const string DeferredContentAttributeName = "DeferredContentAttribute";
+    private const string ContentAttributeName = "ContentAttribute";
 
     private static readonly DiagnosticDescriptor s_classNotFound = new(
         "NXAMLG001", "x:Class type not found",
@@ -140,6 +141,12 @@ public sealed class XamlCodeBehindGenerator : IIncrementalGenerator
         var fields = new List<(string Name, string Type)>();
         foreach (var element in model.Names)
         {
+            if (xmlns.IsInDeferredContent(compilation, element.Path))
+            {
+                // Elements in deferred content (templates) are created later, possibly many times, and get no field.
+                continue;
+            }
+
             if (!SyntaxFacts.IsValidIdentifier(element.Name))
             {
                 context.ReportDiagnostic(Diagnostic.Create(s_nameSkipped, Location.None, element.Name, model.Path, "it is not a valid C# identifier"));
@@ -157,12 +164,6 @@ public sealed class XamlCodeBehindGenerator : IIncrementalGenerator
             if (resolved is not null && !compilation.IsSymbolAccessibleWithin(resolved, classSymbol))
             {
                 resolved = null;
-            }
-
-            if (resolved is not null && xmlns.IsInDeferredContent(compilation, element.PropertyPath))
-            {
-                // Elements in deferred content (templates) are created later, possibly many times.
-                continue;
             }
 
             var typeName = resolved?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ?? "object";
@@ -301,31 +302,69 @@ public sealed class XamlCodeBehindGenerator : IIncrementalGenerator
             return null;
         }
 
-        // propertyPath: the chain of (xmlNamespace, "Owner.Property") property elements enclosing the element.
-        public bool IsInDeferredContent(Compilation compilation, EquatableArray<PropertyElement> propertyPath)
+        // path: the elements enclosing the element, outermost first: objects and "Owner.Property" property elements.
+        public bool IsInDeferredContent(Compilation compilation, EquatableArray<PathElement> path)
         {
-            foreach (var property in propertyPath)
+            var elements = path.ToArray();
+            for (var i = 0; i < elements.Length; i++)
             {
-                var dot = property.LocalName.IndexOf('.');
-                var owner = Resolve(compilation, property.XmlNamespace, property.LocalName.Substring(0, dot));
-                var propertyName = property.LocalName.Substring(dot + 1);
-                for (var type = owner; type is not null; type = type.BaseType)
+                var element = elements[i];
+                var dot = element.LocalName.IndexOf('.');
+                IPropertySymbol? property;
+                if (dot >= 0)
                 {
-                    var symbol = type.GetMembers(propertyName).OfType<IPropertySymbol>().FirstOrDefault();
-                    if (symbol is not null)
-                    {
-                        if (symbol.GetAttributes().Any(a => a.AttributeClass?.Name == DeferredContentAttributeName))
-                        {
-                            return true;
-                        }
+                    property = FindProperty(Resolve(compilation, element.XmlNamespace, element.LocalName.Substring(0, dot)), element.LocalName.Substring(dot + 1));
+                }
+                else if (i + 1 < elements.Length && elements[i + 1].LocalName.IndexOf('.') >= 0)
+                {
+                    continue; // The next element names the property.
+                }
+                else
+                {
+                    property = FindContentProperty(Resolve(compilation, element.XmlNamespace, element.LocalName));
+                }
 
-                        break;
-                    }
+                if (property is not null && HasAttribute(property, DeferredContentAttributeName))
+                {
+                    return true;
                 }
             }
 
             return false;
         }
+
+        private static IPropertySymbol? FindProperty(INamedTypeSymbol? owner, string name)
+        {
+            for (var type = owner; type is not null; type = type.BaseType)
+            {
+                if (type.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault() is { } property)
+                {
+                    return property;
+                }
+            }
+
+            return null;
+        }
+
+        private static IPropertySymbol? FindContentProperty(INamedTypeSymbol? owner)
+        {
+            for (var type = owner; type is not null; type = type.BaseType)
+            {
+                var named = type.GetAttributes().FirstOrDefault(a => a.AttributeClass?.Name == ContentAttributeName)?
+                    .NamedArguments.FirstOrDefault(a => a.Key == "Name").Value.Value as string;
+                var property = named is not null
+                    ? FindProperty(owner, named)
+                    : type.GetMembers().OfType<IPropertySymbol>().FirstOrDefault(p => HasAttribute(p, ContentAttributeName));
+                if (property is not null)
+                {
+                    return property;
+                }
+            }
+
+            return null;
+        }
+
+        private static bool HasAttribute(ISymbol symbol, string name) => symbol.GetAttributes().Any(a => a.AttributeClass?.Name == name);
 
         private INamedTypeSymbol? ResolveExact(Compilation compilation, string xmlNamespace, string localName)
         {
@@ -419,7 +458,7 @@ public sealed class XamlCodeBehindGenerator : IIncrementalGenerator
             return new XamlDocumentModel(path, className!.Trim(), new EquatableArray<NamedElement>([.. names]));
         }
 
-        private static void Collect(XElement element, ImmutableArray<PropertyElement> propertyPath, List<NamedElement> names)
+        private static void Collect(XElement element, ImmutableArray<PathElement> path, List<NamedElement> names)
         {
             var isPropertyElement = element.Name.LocalName.IndexOf('.') >= 0;
             if (!isPropertyElement)
@@ -428,13 +467,11 @@ public sealed class XamlCodeBehindGenerator : IIncrementalGenerator
                 if (!string.IsNullOrWhiteSpace(name) && element.Parent is not null)
                 {
                     names.Add(new NamedElement(name!.Trim(), element.Name.NamespaceName, element.Name.LocalName,
-                        XamlAttribute(element, "FieldModifier"), new EquatableArray<PropertyElement>(propertyPath)));
+                        XamlAttribute(element, "FieldModifier"), new EquatableArray<PathElement>(path)));
                 }
             }
 
-            var childPath = isPropertyElement
-                ? propertyPath.Add(new PropertyElement(element.Name.NamespaceName, element.Name.LocalName))
-                : propertyPath;
+            var childPath = path.Add(new PathElement(element.Name.NamespaceName, element.Name.LocalName));
             foreach (var child in element.Elements())
             {
                 Collect(child, childPath, names);
@@ -446,7 +483,7 @@ public sealed class XamlCodeBehindGenerator : IIncrementalGenerator
             ?? element.Attribute(XName.Get(name, XamlLanguageNamespace2009))?.Value;
     }
 
-    private sealed record NamedElement(string Name, string XmlNamespace, string LocalName, string? FieldModifier, EquatableArray<PropertyElement> PropertyPath);
+    private sealed record NamedElement(string Name, string XmlNamespace, string LocalName, string? FieldModifier, EquatableArray<PathElement> Path);
 
-    private sealed record PropertyElement(string XmlNamespace, string LocalName);
+    private sealed record PathElement(string XmlNamespace, string LocalName);
 }

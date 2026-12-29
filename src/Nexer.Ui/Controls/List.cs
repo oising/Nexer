@@ -35,7 +35,7 @@ public sealed class ListItemCollection : Collection<string>
             suppress = false;
         }
 
-        owner.OnItemsChanged();
+        owner.OnItemsChanged(replaced: true);
     }
 
     /// <summary>Replaces an item without reflowing (used when re-rendering items).</summary>
@@ -95,7 +95,8 @@ public sealed class ListItemCollection : Collection<string>
 /// A scrollable list of strings with a selection (Jexer <c>TList</c>). Arrow keys, PgUp/PgDn and Home/End move the
 /// selection; Enter or a double click raises <see cref="ItemActivated"/>; a single click selects and raises
 /// <see cref="ItemClicked"/>. Scroll bars sit on the right and bottom edges. Either fill <see cref="Items"/> or set
-/// <see cref="ItemsSource"/> (any objects, shown via <see cref="DisplayMemberBinding"/> or <c>ToString()</c>).
+/// <see cref="ItemsSource"/> (any objects, shown via <see cref="ItemTemplate"/>, <see cref="DisplayMemberBinding"/> or
+/// <c>ToString()</c>).
 /// </summary>
 public class List : ScrollableWidget
 {
@@ -107,6 +108,9 @@ public class List : ScrollableWidget
     private IEnumerable? itemsSource;
     private readonly List<object?> sourceItems = [];
     private IBinding? displayMemberBinding;
+    private DataTemplate? itemTemplate;
+    private ItemRowsHost? rowsHost;
+    private int itemCount;
     private INotifyCollectionChanged? observedSource;
     private bool syncingSource;
     private bool restoringSelection;
@@ -149,6 +153,12 @@ public class List : ScrollableWidget
 
             Unobserve();
             itemsSource = value;
+            if (rowsHost != null)
+            {
+                rowsHost.Reset();
+                PlaceScrollbars();
+            }
+
             if (IsAttachedToTree) Observe();
             ResetFromSource();
             OnPropertyChanged();
@@ -167,6 +177,44 @@ public class List : ScrollableWidget
             if (!SetProperty(ref displayMemberBinding, value)) return;
             if (itemsSource != null) ResetFromSource();
         }
+    }
+
+    /// <summary>
+    /// The template that shows each item as widgets bound to it; null (default) shows the item's text. Every row is as
+    /// high as the template's content, and rows take no input: selection, activation and scrolling work as for text.
+    /// The text (see <see cref="DisplayMemberBinding"/>) is still what <see cref="Items"/> and
+    /// <see cref="SelectedText"/> return.
+    /// </summary>
+    public DataTemplate? ItemTemplate
+    {
+        get => itemTemplate;
+        set
+        {
+            if (ReferenceEquals(itemTemplate, value)) return;
+            var host = value == null ? null : new ItemRowsHost(value);
+            if (rowsHost != null) Children.Remove(rowsHost);
+            itemTemplate = value;
+            rowsHost = host;
+            if (host != null) Children.Add(host);
+            int index = selected;
+            ReflowData();
+            PlaceScrollbars();
+            SelectIndexCore(index);
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>The number of items that fit above the horizontal scroll bar.</summary>
+    private int VisibleRows => RowHeight == 1 ? Height - 1 : Math.Max(1, (Height - 1) / RowHeight);
+
+    /// <summary>The height of an item (1 without an <see cref="ItemTemplate"/>).</summary>
+    internal int RowHeight => rowsHost?.RowHeight ?? 1;
+
+    /// <summary>The index of the item at row <paramref name="y"/>, or -1 when there is none.</summary>
+    private int IndexAt(int y)
+    {
+        int row = y / RowHeight, index = VerticalValue + row;
+        return row < VisibleRows && index < Items.Count ? index : -1;
     }
 
     internal void EnsureItemsWritable()
@@ -480,8 +528,14 @@ public class List : ScrollableWidget
     /// <inheritdoc/>
     protected internal override bool IsKeyboardLeaf => true;
 
-    internal void OnItemsChanged()
+    /// <summary>Called after <see cref="Items"/> changed; <paramref name="replaced"/>: all of them at once.</summary>
+    internal void OnItemsChanged(bool replaced = false)
     {
+        rowsHost?.Refresh();
+
+        // Added items leave the widest row in place, so a list that grows keeps its horizontal position.
+        if (replaced || Items.Count <= itemCount) rowsHost?.InvalidateExtent();
+        itemCount = Items.Count;
         ReflowData();
         if (restoringSelection)
         {
@@ -528,7 +582,7 @@ public class List : ScrollableWidget
             while (index > selected)
             {
                 selected++;
-                while (selected - VerticalValue >= Height - 1 && VerticalValue < (VerticalScroller?.Maximum ?? 0))
+                while (selected - VerticalValue >= VisibleRows && VerticalValue < (VerticalScroller?.Maximum ?? 0))
                 {
                     VerticalScroller?.Increment();
                 }
@@ -543,19 +597,37 @@ public class List : ScrollableWidget
     public override void ReflowData()
     {
         selected = -1;
-        int maxLineWidth = 0;
-        foreach (var line in Items) maxLineWidth = Math.Max(maxLineWidth, TextMetrics.Width(line));
-        if (VerticalScroller is { } v)
+        int maxLineWidth = rowsHost?.Extent ?? 0;
+        if (rowsHost == null)
         {
-            v.Maximum = Math.Max(0, Items.Count - Height + 1);
-            if (v.Value > v.Maximum) v.Value = v.Maximum;
+            foreach (var line in Items) maxLineWidth = Math.Max(maxLineWidth, TextMetrics.Width(line));
         }
 
-        if (HorizontalScroller is { } h)
-        {
-            h.Maximum = Math.Max(0, maxLineWidth - Width + 1);
-            if (h.Value > h.Maximum) h.Value = h.Maximum;
-        }
+        SetScrollHeight();
+        SetScrollWidth(maxLineWidth);
+    }
+
+    private void SetScrollHeight()
+    {
+        if (VerticalScroller is not { } v) return;
+        v.Maximum = Math.Max(0, Items.Count - VisibleRows);
+        if (v.Value > v.Maximum) v.Value = v.Maximum;
+    }
+
+    private void SetScrollWidth(int width)
+    {
+        if (HorizontalScroller is not { } h) return;
+        h.Maximum = Math.Max(0, width - Width + 1);
+        if (h.Value > h.Maximum) h.Value = h.Maximum;
+    }
+
+    /// <inheritdoc/>
+    protected override void PlaceScrollbars()
+    {
+        base.PlaceScrollbars();
+        if (rowsHost == null) return;
+        rowsHost.SetDimensions(0, 0, Math.Max(0, Width - 1), Math.Max(0, Height - 1));
+        if (VerticalScroller is { } v) v.BigChange = VisibleRows;
     }
 
     /// <inheritdoc/>
@@ -591,8 +663,8 @@ public class List : ScrollableWidget
 
         if (mouse.X < Width - 1 && mouse.Y < Height - 1)
         {
-            int index = VerticalValue + mouse.Y;
-            if (index < Items.Count)
+            int index = IndexAt(mouse.Y);
+            if (index >= 0)
             {
                 bool changed = index != selected;
                 selected = index;
@@ -614,8 +686,8 @@ public class List : ScrollableWidget
         ArgumentNullException.ThrowIfNull(mouse);
         if (mouse.X < Width - 1 && mouse.Y < Height - 1)
         {
-            int index = VerticalValue + mouse.Y;
-            if (index < Items.Count)
+            int index = IndexAt(mouse.Y);
+            if (index >= 0)
             {
                 selected = index;
                 Invalidate();
@@ -676,7 +748,7 @@ public class List : ScrollableWidget
                         if (selected < count - 1)
                         {
                             selected++;
-                            if (selected - VerticalValue == Height - 1) VerticalScroller?.Increment();
+                            if (selected - VerticalValue == VisibleRows) VerticalScroller?.Increment();
                         }
                     }
                     else
@@ -689,12 +761,12 @@ public class List : ScrollableWidget
                 break;
             case Key.PageUp:
                 VerticalScroller?.BigDecrement();
-                if (selected >= 0) selected = Math.Max(0, selected - (Height - 1));
+                if (selected >= 0) selected = Math.Max(0, selected - VisibleRows);
                 Move();
                 break;
             case Key.PageDown:
                 VerticalScroller?.BigIncrement();
-                if (selected >= 0) selected = Math.Min(count - 1, selected + (Height - 1));
+                if (selected >= 0) selected = Math.Min(count - 1, selected + VisibleRows);
                 Move();
                 break;
             case Key.Home:
@@ -724,6 +796,29 @@ public class List : ScrollableWidget
         var normal = GetColor(Validation.GetHasErrors(this) ? "tlist.error" : active ? "tlist" : "tlist.inactive");
         var highlight = GetColor(active ? "tlist.selected" : "tlist.selected.inactive");
         int columns = Width - 1;
+        if (rowsHost != null)
+        {
+            // The rows are drawn next, as children.
+            object? ItemAt(int i) => itemsSource != null ? sourceItems[i] : Items[i];
+            if (rowsHost.Measure(Items.Count, ItemAt))
+            {
+                PlaceScrollbars();
+                SetScrollHeight();
+                if (selected >= 0) SelectIndexCore(selected);
+            }
+
+            int scrollX;
+            do
+            {
+                scrollX = HorizontalValue;
+                rowsHost.Sync(VerticalValue, VisibleRows, Items.Count, ItemAt, selected, scrollX, normal, highlight);
+                SetScrollWidth(rowsHost.Extent);
+            }
+            while (HorizontalValue < scrollX); // The rows became narrower: show them at the new position.
+
+            return;
+        }
+
         int topY = 0;
         for (int i = VerticalValue; i < Items.Count && topY < Height - 1; i++, topY++)
         {

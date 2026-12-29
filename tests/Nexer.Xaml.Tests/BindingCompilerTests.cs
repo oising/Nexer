@@ -227,6 +227,72 @@ public class BindingCompilerTests
         Assert.Null(BindingOperations.GetBindingExpression(At(root, 0), nameof(BindingHost.DisplayMemberBinding)));
     }
 
+    [Theory]
+    [InlineData("<f:BindingHost ItemsSource='{Binding Friends}'><f:BindingHost.ItemTemplate><DataTemplate><f:BindingHost Text='{Binding Friend.Name}' /></DataTemplate></f:BindingHost.ItemTemplate></f:BindingHost>")]
+    [InlineData("<f:BindingHost><f:BindingHost.ItemTemplate><DataTemplate><f:BindingHost Text='{Binding Friend.Name}' /></DataTemplate></f:BindingHost.ItemTemplate><f:BindingHost.ItemsSource><Binding Path='Friends' /></f:BindingHost.ItemsSource></f:BindingHost>")]
+    [InlineData("<f:BindingHost><f:BindingHost.ItemTemplate><DataTemplate x:DataType='f:Person'><f:BindingHost><f:BindingHost Text='{Binding Friend.Name}' /></f:BindingHost></DataTemplate></f:BindingHost.ItemTemplate></f:BindingHost>")]
+    public void DataTemplatesUseTheItemType(string body)
+    {
+        var root = Load(body);
+
+        var content = (BindingHost)At(root, 0).ItemTemplate!.Build();
+        var target = content.Children.Count > 0 ? At(content, 0) : content;
+        content.DataContext = new Person { Friend = new Person { Name = "Percy" } };
+        Assert.Equal("Percy", target.Text);
+        Assert.NotSame(content, At(root, 0).ItemTemplate!.Build());
+    }
+
+    [Fact]
+    public void NestedDataTemplatesInferFromTheirOwnItems()
+    {
+        var root = Load("""
+            <f:BindingHost ItemsSource='{Binding Friends}'><f:BindingHost.ItemTemplate><DataTemplate>
+              <f:BindingHost ItemsSource='{Binding Children}'><f:BindingHost.ItemTemplate><DataTemplate>
+                <f:BindingHost Text='{Binding Name}' />
+              </DataTemplate></f:BindingHost.ItemTemplate></f:BindingHost>
+            </DataTemplate></f:BindingHost.ItemTemplate></f:BindingHost>
+            """);
+
+        var inner = (BindingHost)((BindingHost)At(root, 0).ItemTemplate!.Build()).ItemTemplate!.Build();
+        inner.DataContext = new Person { Name = "Deep" };
+        Assert.Equal("Deep", inner.Text);
+    }
+
+    private const string NamedRow = "<f:BindingHost><f:BindingHost.ItemTemplate><DataTemplate x:DataType='f:Person'><f:BindingHost><f:BindingHost x:Name='Row' />{0}</f:BindingHost></DataTemplate></f:BindingHost.ItemTemplate></f:BindingHost>";
+
+    [Theory]
+    [InlineData("\n<f:BindingHost Text='{Binding Text, ElementName=Row}' />")]
+    [InlineData("<f:BindingHost><f:BindingHost.ItemTemplate><DataTemplate x:DataType='f:Person'>\n<f:BindingHost Text='{Binding Text, ElementName=Row}' /></DataTemplate></f:BindingHost.ItemTemplate></f:BindingHost>")]
+    public void NamesInDataTemplatesAreNotVisibleOutside(string other)
+    {
+        var error = Error(NamedRow.Replace("{0}", "", StringComparison.Ordinal) + other);
+
+        Assert.Equal((NexerXamlDiagnosticCodes.UnknownElementName, 3), (error.Code, error.Line));
+    }
+
+    [Theory]
+    [InlineData("<f:BindingHost Text='{Binding Text, ElementName=Row}' />")]
+    [InlineData("<f:BindingHost><f:BindingHost.ItemTemplate><DataTemplate x:DataType='f:Person'><f:BindingHost Text='{Binding Text, ElementName=Row}' /></DataTemplate></f:BindingHost.ItemTemplate></f:BindingHost>")]
+    public void NamesInDataTemplatesAreVisibleInsideAndInNestedTemplates(string inner) =>
+        Assert.NotNull(((BindingHost)At(Load(NamedRow.Replace("{0}", inner, StringComparison.Ordinal)), 0)).ItemTemplate!.Build());
+
+    [Theory]
+    [InlineData("<DataTemplate><f:BindingHost Text='{Binding Nope}' /></DataTemplate>", "ItemsSource='{Binding Friends}'", NexerXamlDiagnosticCodes.UnknownMember)]
+    [InlineData("<DataTemplate x:DataType='f:Dog'><f:BindingHost Text='{Binding Friend}' /></DataTemplate>", "ItemsSource='{Binding Friends}'", NexerXamlDiagnosticCodes.UnknownMember)]
+    [InlineData("<DataTemplate><f:BindingHost Text='{Binding Name}' /></DataTemplate>", "", NexerXamlDiagnosticCodes.MissingDataType)]
+    [InlineData("<DataTemplate><f:BindingHost Text='{Binding Name}' /></DataTemplate>", "x:DataType='f:Person'", NexerXamlDiagnosticCodes.MissingDataType)]
+    [InlineData("<DataTemplate />", "ItemsSource='{Binding Friends}'", NexerXamlDiagnosticCodes.InvalidDataTemplate)]
+    [InlineData("<DataTemplate>text</DataTemplate>", "", NexerXamlDiagnosticCodes.InvalidDataTemplate)]
+    [InlineData("<DataTemplate><f:BindingHost /><f:BindingHost /></DataTemplate>", "", NexerXamlDiagnosticCodes.InvalidDataTemplate)]
+    [InlineData("<DataTemplate><f:PlainTarget /></DataTemplate>", "", NexerXamlDiagnosticCodes.InvalidDataTemplate)]
+    [InlineData("<DataTemplate><Window /></DataTemplate>", "", NexerXamlDiagnosticCodes.InvalidDataTemplate)]
+    public void ReportsDataTemplateErrors(string template, string attributes, string code)
+    {
+        var error = Error($"<f:BindingHost {attributes}><f:BindingHost.ItemTemplate>\n{template}</f:BindingHost.ItemTemplate></f:BindingHost>");
+
+        Assert.Equal((code, 3), (error.Code, error.Line));
+    }
+
     [Fact]
     public void NonPublicViewModelsWorkThroughTheLoader()
     {

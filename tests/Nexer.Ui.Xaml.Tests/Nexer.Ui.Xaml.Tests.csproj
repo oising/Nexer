@@ -28,5 +28,10 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- DataTemplateTests also loads this compiled document at runtime. -->
+  <ItemGroup>
+    <None Update="Views\TemplateWindow.xaml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <Import Project="..\..\build\Nexer.Xaml.targets" />
 </Project>

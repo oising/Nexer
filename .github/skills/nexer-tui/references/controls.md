@@ -34,7 +34,7 @@ All types are in `xmlns="https://nexer.dev/ui"` (C# namespaces `Nexer.Ui`, `Nexe
 
 | Control | Properties | Events |
 |---|---|---|
-| `Label` | `Text` (mnemonic; sets width), `ColorKey`, `MatchWindowBackground`, `Command`, `CommandParameter` | `Click` |
+| `Label` | `Text` (mnemonic; sets width), `MaxWidth` (cuts the text), `UseMnemonic` (false in data templates), `ColorKey`, `MatchWindowBackground`, `Command`, `CommandParameter` | `Click` |
 | `Button` | `Text`, `ShowShadow`, `Command`, `CommandParameter` | `Click` (Enter, Space, mouse, Alt+mnemonic) |
 | `CheckBox` | `Text`, `Checked` (2W), `MatchWindowBackground`, `Command` | `Changed` |
 | `RadioGroup` / `RadioButton` | `Text`, `Selected` (2W, id), `SelectedButton`, `RequiresSelection` / `Text`, `IsSelected`, `Id` | `SelectionChanged` |
@@ -60,7 +60,7 @@ All types are in `xmlns="https://nexer.dev/ui"` (C# namespaces `Nexer.Ui`, `Nexe
 
 | Control | Properties | Events |
 |---|---|---|
-| `List` | `Items` (content, strings, `ReplaceAll`) or `ItemsSource` + `DisplayMemberBinding`, `SelectedIndex` (2W), `SelectedItem` (2W; source item), `SelectedText` | `SelectionChanged`, `ItemActivated` (Enter/double-click), `ItemClicked` |
+| `List` | `Items` (content, strings, `ReplaceAll`) or `ItemsSource` + `DisplayMemberBinding`, `ItemTemplate`, `SelectedIndex` (2W), `SelectedItem` (2W; source item), `SelectedText` | `SelectionChanged`, `ItemActivated` (Enter/double-click), `ItemClicked` |
 | `TreeView` | `Root` (content `TreeItem`) or `ItemsSource` + `DisplayMemberBinding` + `ChildrenBinding`, `SelectedItem` (2W), `SelectedTreeItem`, `Select(item, center)` | `SelectionChanged`, `ItemActivated` |
 | `TreeItem` (model, not a widget) | `Text`, `Items` (content), `IsExpanded`, `IsExpandable`, `IsSelectable`, `Tag`; override `OnExpand` for lazy loading | - |
 | `Text` | `Content` (paragraphs separated by a blank line), `Justification` (None/Left/Center/Right/Full), `LineSpacing`, `ColorKey`, `AddLine(...)` | - |

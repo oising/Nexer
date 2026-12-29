@@ -9,7 +9,8 @@ namespace Nexer.Ui.Markup;
 /// </summary>
 /// <remarks>
 /// Scopes are attached to root objects without requiring any base class (a <see cref="ConditionalWeakTable{TKey,TValue}"/>
-/// keyed by the root). Registering a name twice replaces the earlier entry (templates realized repeatedly re-register).
+/// keyed by the root). Registering a name twice replaces the earlier entry (deferred content realized repeatedly
+/// re-registers). Each instance of a <see cref="Data.DataTemplate"/> has its own scope, attached to its root widget.
 /// </remarks>
 public sealed class NameScope
 {
@@ -31,7 +32,22 @@ public sealed class NameScope
     public bool Unregister(string name) => _names.Remove(name);
 
     /// <summary>Returns the object registered under <paramref name="name"/>, or <see langword="null"/>.</summary>
-    public object? Find(string name) => _names.TryGetValue(name, out var value) ? value : null;
+    public object? Find(string name) => _names.TryGetValue(name, out var value) ? value : Outer?.Find(name);
+
+    /// <summary>
+    /// The scope to search next, for an object that is the root of two documents: a component with its own XAML that is
+    /// also the root of a <see cref="Data.DataTemplate"/>.
+    /// </summary>
+    internal NameScope? Outer { get; set; }
+
+    /// <summary>
+    /// For an instance of a <see cref="Data.DataTemplate"/>: the scope around the template where it is declared, that is of
+    /// the document or, for a template in a template, of the instance that contains it.
+    /// </summary>
+    internal NameScope? Declaring { get; set; }
+
+    /// <summary>Finds a name as a binding written in this template sees it: here, then where the template is declared.</summary>
+    internal object? Resolve(string name) => Find(name) ?? Declaring?.Resolve(name);
 
     /// <summary>Returns the object registered under <paramref name="name"/> if it is a <typeparamref name="T"/>.</summary>
     public T? Find<T>(string name)
@@ -80,6 +96,6 @@ public sealed class NameScope
     public static void RegisterXamlName(object element, object? root, string name)
     {
         ArgumentNullException.ThrowIfNull(element);
-        GetOrCreateNameScope(root ?? element).Register(name, element);
+        (TemplateBuild.ScopeFor(root) ?? GetOrCreateNameScope(root ?? element)).Register(name, element);
     }
 }

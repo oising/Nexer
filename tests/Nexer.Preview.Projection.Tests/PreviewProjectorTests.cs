@@ -297,6 +297,26 @@ public sealed class PreviewProjectorTests
     }
 
     [Fact]
+    public void OmitsDataTemplatesButKeepsTheList()
+    {
+        var result = PreviewProjector.Project($$"""
+            <Window xmlns="{{Ui}}" xmlns:x="{{Xaml}}" x:DataType="local:ViewModel">
+              <Window.Resources><DataTemplate x:Key="Row"><Label Text="{Binding A}" /></DataTemplate></Window.Resources>
+              <List Width="20" Height="5" ItemsSource="{Binding Items}">
+                <List.ItemTemplate><DataTemplate><Label Text="{Binding Name}" /></DataTemplate></List.ItemTemplate>
+              </List>
+              <List Width="20" Height="5" ItemTemplate="{StaticResource Row}" />
+            </Window>
+            """);
+
+        Assert.NotNull(result.Xaml);
+        Assert.DoesNotContain("Template", result.Xaml);
+        var window = XamlLoader.Load<Window>(result.Xaml);
+        Assert.Equal(2, window.Children.OfType<List>().Count());
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Message.Contains("ItemTemplate", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void KeepsOnlyUniqueValidatedNames()
     {
         var result = PreviewProjector.Project($$"""

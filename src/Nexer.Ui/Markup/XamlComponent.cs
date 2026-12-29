@@ -84,6 +84,8 @@ public static class XamlComponent
             throw new ArgumentException($"The component is not a '{componentType.FullName}'.", nameof(component));
         }
 
+        // A component created inside a data template keeps its own names and mnemonics.
+        using var suspended = TemplateBuild.Suspend();
         if (s_components.TryGetValue(componentType, out var registration))
         {
             registration.Populate(services, component);
