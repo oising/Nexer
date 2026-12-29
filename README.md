@@ -22,8 +22,8 @@ and bind it to view models with MVVM. It runs in any VT terminal with keyboard a
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Nexer.Ui" Version="1.0.0-preview.2" />
-    <PackageReference Include="Nexer.Xaml" Version="1.0.0-preview.2" />
+    <PackageReference Include="Nexer.Ui" Version="1.0.0-preview.3" />
+    <PackageReference Include="Nexer.Xaml" Version="1.0.0-preview.3" />
   </ItemGroup>
 </Project>
 ```
@@ -85,7 +85,6 @@ the mouse. See [docs/controls.md](docs/controls.md) for the full API.
   marshalled to the UI thread for you.
 - **Data templates.** `List.ItemTemplate` shows each item as a row of widgets, for example for columns, colours or a
   progress bar. Bindings in the template are checked against the item type, and only the visible rows are built.
-  Templates are newer than the `1.0.0-preview.2` packages, so for now they need a build from source.
 
 ```xml
 <Window xmlns="https://nexer.dev/ui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"

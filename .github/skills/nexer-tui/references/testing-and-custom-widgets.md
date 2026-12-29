@@ -53,8 +53,8 @@ Patterns:
 - Unit-test view models directly; use `UiDriver` for wiring (bindings, commands, focus, key routing, layout).
 - `ScreenDump.Attributes(d.Frame, x, y, w, h)` gives a lettered style grid with a legend, which is useful for colour assertions.
 - Visual review/docs: `File.WriteAllText("main.svg", ScreenDump.Svg(d.Frame, new SvgOptions { Title = "Main" }))`
-  renders the frame with real colours and box-drawing (deterministic output). This needs a `Nexer.Ui.Testing` newer than
-  `1.0.0-preview.2`; `samples/Nexer.Demo -- --screenshots <dir>` shows how to use it.
+  renders the frame with real colours and box-drawing (deterministic output).
+  `samples/Nexer.Demo -- --screenshots <dir>` shows how to use it.
 
 ## Smoke mode
 
