@@ -13,7 +13,7 @@
 
   <ItemGroup>
     <!-- The PowerShell engine and its formatters, to run them inside the test process. -->
-    <PackageReference Include="Microsoft.PowerShell.SDK" Version="7.6.11" />
+    <PackageReference Include="Microsoft.PowerShell.SDK" Version="7.7.1" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageReference Include="xunit.v3.mtp-off" Version="4.0.4" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
