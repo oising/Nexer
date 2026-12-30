@@ -13,6 +13,8 @@ Contents: [Quick start](#quick-start) · [XAML syntax](#xaml-syntax) · [Runtime
 
 The demo (`dotnet run --project samples\Nexer.Demo`, menu **Demo → Data binding (MVVM)...**) shows a complete form:
 `samples\Nexer.Demo\Windows\DemoBindingWindow.xaml(.cs)`.
+**Demo → Data templates...** shows a long list with two-line rows that update live:
+`samples\Nexer.Demo\Windows\DemoTemplateWindow.xaml(.cs)`.
 
 ## Quick start
 

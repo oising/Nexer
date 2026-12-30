@@ -57,6 +57,7 @@ To build from source, clone with submodules (`git clone --recurse-submodules`, o
 
 To see everything in action, run the demo in Windows Terminal or any other VT terminal:
 `dotnet run --project samples\Nexer.Demo`. F10 or Alt+letter opens the menus, F6 switches windows and Alt+X exits.
+The [samples README](samples/README.md) lists every sample and demo window.
 
 ## Controls at a glance
 
