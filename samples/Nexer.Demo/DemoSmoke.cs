@@ -18,6 +18,7 @@ public static class DemoSmoke
         ("Scrollable Window", () => new DemoScrollableWindow()),
         ("Split Panes", () => new DemoSplitPaneWindow()),
         ("Data Binding", () => new DemoBindingWindow()),
+        ("Data Templates", () => new DemoTemplateWindow()),
         ("Terminal", () => new DemoTerminalWindow(startShell: false)),
     ];
 

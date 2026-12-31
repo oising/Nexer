@@ -1,0 +1,31 @@
+<Window xmlns="https://nexer.dev/ui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Nexer.Demo"
+        x:Class="Nexer.Demo.DemoTemplateWindow"
+        x:DataType="local:TemplateDemoViewModel"
+        Title="Data Templates" Width="62" Height="20" Centered="True">
+  <Window.Resources>
+    <!-- A template in Resources names its item type; one written inside a List infers it from ItemsSource. -->
+    <DataTemplate x:Key="JobRow" x:DataType="local:DemoJob">
+      <Widget Height="2">
+        <Label Text="{Binding Name}" MaxWidth="38" />
+        <Label X="42" Text="{Binding Status}" />
+        <ProgressBar X="2" Y="1" Width="38" Value="{Binding Progress}" />
+        <Label X="42" Y="1" Text="{Binding Progress, StringFormat='{}{0,3}%'}" />
+      </Widget>
+    </DataTemplate>
+  </Window.Resources>
+  <Window.StatusBar>
+    <StatusBar Text="List.ItemTemplate: rows made of widgets">
+      <StatusKey Key="F1" Text="Help" Command="Help" />
+      <StatusKey Key="F10" Text="Exit" Command="Exit" />
+    </StatusBar>
+  </Window.StatusBar>
+
+  <List x:Name="JobList" X="1" Y="1" Width="57" Height="13" ItemsSource="{Binding Jobs}"
+        SelectedItem="{Binding Selected}" ItemTemplate="{StaticResource JobRow}" />
+  <CheckBox x:Name="LiveBox" X="1" Y="15" Text="&amp;Live updates" Checked="{Binding IsLive}" />
+  <Label Text="Selected:" X="1" Y="16" />
+  <Label x:Name="SelectedLabel" X="11" Y="16" MaxWidth="46" UseMnemonic="False"
+         Text="{Binding Selected.Name, FallbackValue=(none)}" />
+</Window>

@@ -341,4 +341,50 @@ public class DemoEndToEndTests
         d.Press("Alt+R");
         Assert.DoesNotContain(vm.People, p => p.Name == "Ada");
     }
+
+    [Fact]
+    public void DataTemplateWindowScrollsAndUpdatesItsRows()
+    {
+        var (app, d) = Start(openMainWindow: false);
+
+        d.Press("Alt+D");
+        d.Press("p");
+        var window = Assert.IsType<DemoTemplateWindow>(app.ActiveWindow);
+        var vm = window.ViewModel;
+
+        // Two lines per row: the name and status, then the progress. "&" in the data is not a mnemonic.
+        var (x, y) = Find(d, "002 Index R&D notes");
+        Assert.Contains("Running", d.Row(y), StringComparison.Ordinal);
+        Assert.Contains(" 74%", d.Row(y + 1), StringComparison.Ordinal);
+
+        // A click on either line selects the job.
+        d.Click(x, y + 1);
+        Assert.Same(vm.Jobs[1], vm.Selected);
+        Assert.Contains("Selected: 002 Index R&D notes", d.Text(), StringComparison.Ordinal);
+
+        // The timer changes the jobs, and the rows follow.
+        d.Advance(TimeSpan.FromMilliseconds(250));
+        Assert.Equal(77, vm.Jobs[1].Progress);
+        Assert.Contains(" 77%", d.Row(y + 1), StringComparison.Ordinal);
+
+        // Unchecking "Live updates" pauses them.
+        d.Press("Alt+L");
+        Assert.False(vm.IsLive);
+        d.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(77, vm.Jobs[1].Progress);
+
+        // Scrolling reuses the rows for other jobs.
+        vm.Selected = vm.Jobs[^1];
+        d.Pump();
+        (_, y) = Find(d, "200 Encode video");
+        Assert.Contains($"{vm.Jobs[^1].Progress,3}%", d.Row(y + 1), StringComparison.Ordinal);
+        Assert.DoesNotContain("002 Index", d.Text(), StringComparison.Ordinal);
+
+        // Closing the window stops the timer.
+        vm.IsLive = true;
+        d.Press("Ctrl+W");
+        Assert.DoesNotContain(window, app.Windows);
+        d.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(77, vm.Jobs[1].Progress);
+    }
 }
